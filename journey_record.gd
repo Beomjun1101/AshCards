@@ -2,7 +2,7 @@ extends RefCounted
 
 # Only ordinary values are written. Resources are reconstructed from catalog IDs.
 const PATH := "user://ashcards-v1.save"
-const VERSION := 3
+const VERSION := 4
 
 
 # Check a distant district's item layout without loading its meshes behind the title.
@@ -20,9 +20,6 @@ static func write(state: Dictionary,path := PATH) -> bool:
 	for i in copy.slots.size():
 		var card = copy.slots[i]
 		copy.slots[i] = card.catalog_id if card else 0
-	for item in copy.items:
-		if item.has("reward"):
-			item.reward = item.reward.catalog_id
 	var stream := FileAccess.open(path+".new",FileAccess.WRITE)
 	if not stream:
 		return false
@@ -40,13 +37,17 @@ static func read(city: Node,path := PATH) -> Dictionary:
 	if not stream or stream.get_length()<8 or stream.get_length()>524288:
 		return {}
 	var state = stream.get_var(false)
-	if not state is Dictionary or state.get("version") not in [1,2,VERSION]:
+	if not state is Dictionary or state.get("version") not in [1,2,3,VERSION]:
 		return {}
 	if state.version==1:
 		# The old northern gate was the end of the original release.
 		state.merge({"chapter":0,"trial":false,"seals":0,"flasks":0,"gifts":[],"rescued":0,"bells_rung":0,"play_time":0.0,"battle_time":0.0},true)
 	if state.version<3:
 		state.merge({"ore":0,"gear":[0,0,0],"vaults":[0,0,0,0,0,0]},true)
+	var legacy: bool = state.version<VERSION
+	if legacy:
+		state.loot = {}
+		state.shop = {"chest":-1}
 		state.version = VERSION
 	for key in city.checkpoint:
 		if not state.has(key) or typeof(state[key])!=typeof(city.checkpoint[key]):
@@ -115,20 +116,42 @@ static func read(city: Node,path := PATH) -> Dictionary:
 			return {}
 		if not item.get("active") is bool or not item.get("pos") is Vector2 or not item.pos.is_finite():
 			return {}
-		if item.has("reward"):
-			if not item.reward is int:
-				return {}
-			item.reward = city.library.by_id(item.reward)
-			if not item.reward:
-				return {}
-	for key in ["stock","sold"]:
-		if not state.shop.get(key) is Array or state.shop[key].size()!=city.shop.locations.size():
-			return {}
-		for row in state.shop[key]:
-			if not row is Array or row.size()!=4:
-				return {}
-			if key=="stock":
-				for id in row:
-					if not id is int or not city.library.by_id(id):
-						return {}
+		item.erase("reward")
+	if legacy:
+		_migrate_collection(city,state)
+	if not city.Loot.valid(state.loot,state.slots):
+		return {}
+	var chest = state.shop.get("chest")
+	if not chest is int or chest< -1 or chest>=state.items.size():
+		return {}
+	if chest>=0 and (state.items[chest].kind!="chest" or not state.items[chest].active):
+		return {}
 	return state
+
+
+# v1–3 persisted the equipped hand, but no archive or direct rescue history.
+# Never count paid rescues as feats or roll old victories a second time.
+static func _migrate_collection(city: Node,state: Dictionary) -> void:
+	var loot = city.Loot.new()
+	var seed_value := hash([state.chapter,state.wave,state.kills,state.slots[0].catalog_id,state.player])
+	loot.start(city,state.slots[0].catalog_id,seed_value)
+	for card in state.slots:
+		if not card:
+			continue
+		if card.catalog_id not in loot.owned:
+			loot.owned.append(card.catalog_id)
+			loot.seen.append(card.catalog_id)
+		if card.rank==4:
+			loot.legend_id = card.catalog_id
+	for item in state.items:
+		if item.kind=="chest" and not item.active:
+			loot.first_chest = false
+	loot.boss_done = state.trial or state.roster.max()==0
+	if state.chapter<=3:
+		loot.feats.record.bells = mini(12,state.bells_rung+state.bells)
+	elif state.chapter==4:
+		loot.feats.record.bells = mini(12,state.bells_rung)
+	var attempts := maxi(0,state.chapter-1)+int(state.trial and state.roster.max()==0)
+	if state.seals==attempts:
+		loot.feats.record.trials = (1<<mini(4,attempts))-1
+	state.loot = loot.snapshot()

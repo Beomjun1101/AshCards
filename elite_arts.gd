@@ -316,7 +316,7 @@ func _inside(p: Vector2) -> bool:
 
 func _hit() -> void:
 	if city.fight.iframe>0.0:
-		city.fight._perfect()
+		city.fight._perfect(style==4 and phase==2)
 		return
 	var before: int = city.player_hp
 	city.field.wound(false)

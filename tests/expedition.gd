@@ -171,6 +171,14 @@ func _finish() -> void:
 	for chapter in range(1,6):
 		assert(city.won)
 		city.menu.open("passage")
+		if city.loot.awaiting_choice():
+			_press(KEY_V)
+			for pick in 2:
+				if city.loot.awaiting_choice():
+					_press(KEY_ENTER)
+					_press(KEY_ENTER)
+			_press(KEY_ESCAPE)
+			assert(not city.loot.awaiting_choice() and not city.collection.visible)
 		if chapter in [1,2,4,5]:
 			_press(KEY_DOWN)
 		_press(KEY_ENTER)

@@ -46,6 +46,11 @@ const Combat = preload("res://combat.gd")
 var encounters: Array = Combat.WAVES
 var display := SubViewport.new()
 var fight := Combat.new()
+const Loot = preload("res://cards/loot.gd")
+var loot := Loot.new()
+var collection := preload("res://collection.gd").new()
+var left_gate := false
+var receipt: Label
 var shop := preload("res://shop.gd").new()
 var battle_hud := preload("res://combat_hud.gd").new()
 const Record = preload("res://journey_record.gd")
@@ -161,6 +166,7 @@ func _ready() -> void:
 		loadout.equip(0, library.by_id(practice_id))
 	else:
 		loadout.equip(0, library.draw_common())
+	loot.start(self,loadout.card_at(0).catalog_id)
 	shop.setup(self,HUD_FONT)
 	_save_checkpoint()
 	display.size = Vector2i(StreetView.WIDTH, StreetView.HEIGHT)
@@ -178,7 +184,10 @@ func _ready() -> void:
 	live = get_tree().current_scene==self and practice_id==0
 	if live:
 		fresh = checkpoint.duplicate(true)
+		loot.seen.clear()
 		menu.data = Record.read(self)
+		if not menu.data.is_empty():
+			loot.seen = menu.data.loot.seen.duplicate()
 		fight.begin(self,2)
 		for m in fight.members:
 			m.heading = -PI*0.5
@@ -239,6 +248,7 @@ func _cross_gate(choice: int) -> void:
 	_build_district(chapter+1)
 	player_hp = PLAYER_MAX_HP
 	field.coins = purse
+	loot.enter_district()
 	_save_checkpoint()
 	_restore_checkpoint(false)
 	field.tell(Campaign.TASKS[chapter],5.5)
@@ -246,7 +256,7 @@ func _cross_gate(choice: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if won or player_hp <= 0 or codex.visible or shop.visible or menu.visible:
+	if won or player_hp <= 0 or collection.visible or codex.visible or shop.visible or menu.visible:
 		return
 	if event is InputEventMouseMotion:
 		var dragging: bool = OS.has_feature("web") and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
@@ -268,6 +278,14 @@ func _unhandled_input(event: InputEvent) -> void:
 					break
 
 
+func at_gate() -> bool:
+	return won and menu.visible and not menu.help and menu.mode in ["oath","passage","victory"]
+
+
+func can_collect() -> bool:
+	return practice_id==0 and player_hp>0 and not in_combat and not codex.visible and hall.current==0 and chapter_delay<=0 and active_cast_slot<0 and (at_gate() or (not menu.visible and not won))
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
@@ -279,6 +297,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if key==KEY_M:
 		sound.set_muted(not sound.muted)
 		field.tell("음소거" if sound.muted else "소리 켜짐",1.0)
+		return
+	if collection.visible:
+		collection.handle(key)
+		return
+	if key==KEY_V and can_collect():
+		collection.open_rewards()
 		return
 	if menu.visible:
 		menu.handle(key)
@@ -292,13 +316,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		else:
 			codex.handle_key(key)
 		return
-	if not field.pending.is_empty() and player_hp>0 and not won:
-		if key==KEY_ESCAPE:
-			field.pending.clear()
-			return
-		if key>=KEY_1 and key<=KEY_5:
-			field.exchange(key-KEY_1)
-			return
 	if key==KEY_I and hall.current==0 and practice_id==0 and not in_combat and player_hp>0 and not won and chapter_delay<=0 and active_cast_slot<0:
 		menu.open("gear")
 		return
@@ -340,15 +357,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			else:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 		KEY_F:
-			if not in_combat and active_cast_slot<0 and field.pending.is_empty() and chapter_delay<=0:
+			if not in_combat and active_cast_slot<0 and chapter_delay<=0:
 				if hall.inside:
 					hall.interact(self)
 					return
-				if practice_id==0 and not in_trial and hall.near(self,hall.entry):
+				if practice_id==0 and (not in_trial or cleared()) and hall.near(self,hall.entry):
 					hall.enter(self)
 					return
 			var nearby := shop.nearby()
-			if nearby>=0 and chapter_delay<=0 and active_cast_slot<0 and field.pending.is_empty():
+			if nearby>=0 and chapter_delay<=0 and active_cast_slot<0:
 				shop.open_at(nearby)
 			elif not in_combat:
 				field.interact()
@@ -378,10 +395,12 @@ func _tick_timers(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if won or player_hp <= 0 or codex.visible or shop.visible or menu.visible:
+	if won or player_hp <= 0 or collection.visible or codex.visible or shop.visible or menu.visible:
 		return
 	if practice_id==0:
 		play_time += delta
+		if not in_combat:
+			loot.receipt_time = maxf(0.0,loot.receipt_time-delta)
 		if in_combat:
 			battle_time += delta
 	previous_player = player
@@ -391,6 +410,8 @@ func _physics_process(delta: float) -> void:
 	if player_hp>0:
 		_update_projectile(delta)
 		_move_player(delta)
+		if practice_id==0 and not hall.inside:
+			loot.feats.tick(self)
 		fight.tick(delta)
 		if Input.is_physical_key_pressed(KEY_J) or (Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
 			fight.basic()
@@ -400,7 +421,9 @@ func _physics_process(delta: float) -> void:
 			_next_watch()
 			if menu.visible:
 				return
-	if player_hp>0 and practice_id==0 and cleared() and player.distance_to(EXIT) < 0.55:
+	if left_gate and player.distance_to(EXIT)>=0.65:
+		left_gate = false
+	if player_hp>0 and practice_id==0 and not left_gate and cleared() and player.distance_to(EXIT)<0.55:
 		won = true
 		sound.cue("victory")
 	if won or player_hp <= 0:
@@ -422,10 +445,10 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if live or practice_id>0:
-		var paused: bool = codex.visible or (menu.visible and menu.mode!="title")
+		var paused: bool = collection.visible or codex.visible or (menu.visible and menu.mode!="title")
 		sound.score(delta,in_combat and player_hp>0,shop.visible,paused)
 		sound.chant.stream_paused = paused or shop.visible
-	if codex.visible or shop.visible or menu.visible:
+	if collection.visible or codex.visible or shop.visible or menu.visible:
 		return
 	var interp := clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
 	render_fraction = interp / Engine.physics_ticks_per_second
@@ -474,7 +497,7 @@ func _step_enemy(direction: Vector2, speed: float, delta: float) -> void:
 
 
 func _request_cast(slot: int) -> void:
-	if active_cast_slot >= 0 or player_hp <= 0 or won or codex.visible or shop.visible or menu.visible:
+	if active_cast_slot >= 0 or player_hp <= 0 or won or collection.visible or codex.visible or shop.visible or menu.visible:
 		return
 	var card := loadout.card_at(slot)
 	if card == null:
@@ -573,12 +596,15 @@ func _damage_enemy(amount: int, index := -1) -> void:
 	if m.kind==2:
 		fight.interrupt_ritual(m.damage)
 	fight.arts.on_damage(m)
+	if not in_trial and not hall.inside and practice_id==0 and fight.arts.phase==2:
+		loot.phase_two = true
 	sound.strike(m.kind,m.damage,m.hp<=0)
 	if m.hp>0:
 		return
 	m.windup = 0.0
 	if practice_id==0 and not m.undead:
 		fight.kills += 1
+		loot.defeat(m)
 		if 7 in gifts and fight.kills%3==0:
 			player_hp = mini(PLAYER_MAX_HP,player_hp+1)
 		var bounty := 2 if m.kind in [0,1,2,5] else 1
@@ -592,7 +618,7 @@ func _damage_enemy(amount: int, index := -1) -> void:
 	if not hall.inside and chapter>0 and encounters[fight.wave][5]:
 		rescued += 1
 		player_hp = PLAYER_MAX_HP
-		field.tell("구조 성공 · 체력 회복",2.3)
+		loot.rescue(encounters[fight.wave][3])
 	in_combat = false
 	fight.orbs.clear()
 	fight.hazards.clear()
@@ -607,28 +633,18 @@ func _damage_enemy(amount: int, index := -1) -> void:
 	if cleared():
 		if in_trial:
 			seals += 1
+			loot.feats.trial_win(self)
 			flasks = 3
 			field.tell("새벽의 인장 획득 · 약병을 모두 채웠다",4.0)
 		else:
 			ore += 1
-			field.tell("별철 +1   ·   I 강화   ·   %s으로" % Campaign.GATES[chapter],4.0)
+			loot.boss_win()
 		_save_checkpoint()
 		return
 	chapter_delay = 1.45
 	if chapter>0:
 		if encounters[fight.wave+1][3]==encounters[fight.wave][3] and not encounters[fight.wave+1][5]:
 			field.tell("증원이 온다 · 재정비하세요",1.45)
-		return
-	if fight.wave in [0,2,4]:
-		var excluded := []
-		for i in 5:
-			if loadout.card_at(i):
-				excluded.append(loadout.card_at(i).catalog_id)
-		var rank: int = {0:0,2:2,4:3}[fight.wave]
-		if not field.give(library.draw_rank(rank,excluded)):
-			field.coins += 2
-			fight.earned += 2
-			field.tell("카드 대신 동전 +2",1.45)
 
 
 func _update_projectile(delta: float) -> void:
@@ -896,12 +912,13 @@ func _build_hud() -> void:
 	objective = _label(layer, Vector2(12, 26), Color("#f6d9a9"))
 	guide = _label(layer, Vector2(12,42),Color("#baaf9d"))
 	notice = _label(layer, Vector2(12, 210), Color("#99e0cc"))
+	receipt = _label(layer,Vector2(12,194),Color("#f7d497"))
 	for slot in 5:
 		card_labels.append(_label(layer, Vector2(12, 244 if slot==0 else 228)))
 	controls = _label(layer, Vector2.ZERO, Color("#c6c7c6"))
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	controls.text = "WASD 이동  F 조사  I 장비"
-	controls.text += "\n1~5 카드  G 여정  H 약병"
+	controls.text = "WASD 이동   1~5 카드   F 조사"
+	controls.text += "\nG 여정   I 장비   C 도감   V 보상"
 	controls.position = Vector2(468.0 - controls.get_combined_minimum_size().x, 10)
 	card_arm = CardArm.new()
 	card_arm.loadout = loadout
@@ -919,7 +936,7 @@ func _build_hud() -> void:
 	layer.add_child(shop)
 	shop.visibility_changed.connect(_shop_changed)
 	layer.add_child(codex)
-	codex.setup(library,HUD_FONT)
+	codex.setup(library,HUD_FONT,loot)
 	codex.practice.connect(_practice)
 	var cover := CanvasLayer.new()
 	cover.layer = 4
@@ -927,6 +944,8 @@ func _build_hud() -> void:
 	add_child(cover)
 	cover.add_child(menu)
 	menu.setup(self,HUD_FONT)
+	cover.add_child(collection)
+	collection.setup(self,HUD_FONT)
 
 
 func _bearing(target: Vector2) -> String:
@@ -979,6 +998,8 @@ func _turn_to(goal: Vector2) -> String:
 
 
 func nearest_stop(which: int) -> Vector2:
+	if which==4:
+		return shop.target_chest()
 	if which==3:
 		return hall.entry
 	var options := []
@@ -1010,7 +1031,7 @@ func track(which: int) -> void:
 func _update_hud() -> void:
 	var title := "체력 %d / %d   ·   동전 %d" % [player_hp, PLAYER_MAX_HP,field.coins]
 	if flasks>0:
-		title += "   ·   약병 %d" % flasks
+		title += "   ·   H 약병 %d" % flasks
 	var practice := practice_id>0
 	var plain := not in_combat or won or player_hp<=0
 	status.visible = plain
@@ -1019,6 +1040,12 @@ func _update_hud() -> void:
 	crosshair.visible = plain and player_hp>0 and not won
 	guide.text = ""
 	controls.visible = not won and player_hp>0 and not in_combat
+	receipt.text = ""
+	if controls.visible and not practice:
+		if loot.receipt_time>0:
+			receipt.text = loot.receipt
+		elif loot.awaiting_choice() or not loot.options(4).is_empty():
+			receipt.text = "V   받을 수 있는 카드가 있다"
 	if won or player_hp <= 0:
 		status.text = Campaign.DISTRICTS[chapter]+" 통과" if won else "쓰러졌다"
 		objective.text = "" if won else "R  마지막 구간에서 다시 시작"
@@ -1037,6 +1064,8 @@ func _update_hud() -> void:
 		var label := "뱃사공의 종 %d / 3" % field.bells if tracking==1 else "상점"
 		if tracking==3:
 			label = hall.TITLES[chapter]
+		elif tracking==4:
+			label = "보물함"
 		objective.text = label+"   ·   "+_turn_to(destination)+"    G 복귀"
 	elif cleared():
 		objective.text = Campaign.GATES[chapter]+"   ·   " + _turn_to(EXIT)
@@ -1072,12 +1101,10 @@ func _update_hud() -> void:
 	var prompt: String = hall.prompt(self) if hall.inside and not in_combat else ""
 	if not prompt.is_empty() and (not field.active("message") or ("수호대" in prompt and not "공명" in field.message)):
 		notice.text = prompt
-	elif not hall.inside and practice_id==0 and not in_combat and not in_trial and chapter_delay<=0 and hall.near(self,hall.entry) and field.pending.is_empty():
+	elif not hall.inside and practice_id==0 and not in_combat and (not in_trial or cleared()) and chapter_delay<=0 and hall.near(self,hall.entry):
 		notice.text = "F   "+hall.TITLES[chapter]+" 들어가기   ·   "+("탐색 완료" if vaults[chapter]==7 else "별철 +2")
 	elif near>=0 and chapter_delay<=0:
 		notice.text = "F   " + shop.TITLES[near] + " 들어가기"
-	elif not in_combat and not field.pending.is_empty():
-		notice.text = "%s 교체  1~5 선택 · Esc 취소" % field.pending.card.title
 	elif field.active("message"):
 		notice.text = field.message
 	elif notice.text.is_empty():
@@ -1125,6 +1152,8 @@ func _start_new() -> void:
 	battle_time = 0.0
 	checkpoint = fresh.duplicate(true)
 	checkpoint.slots[0] = library.draw_common()
+	loot.start(self,checkpoint.slots[0].catalog_id)
+	checkpoint.loot = loot.snapshot()
 	field.explored = checkpoint.explored.duplicate()
 	field._chart_count = -1
 	_restore_checkpoint()
@@ -1144,7 +1173,7 @@ func _save_checkpoint() -> void:
 	for m in fight.members:
 		roster.append(m.hp)
 		undead.append(m.undead)
-	checkpoint = {"gear":gear.duplicate(),"ore":ore,"vaults":vaults.duplicate(),
+	checkpoint = {"loot":loot.snapshot(),"gear":gear.duplicate(),"ore":ore,"vaults":vaults.duplicate(),
 		"chapter":chapter,"gifts":gifts.duplicate(),"rescued":rescued,"bells_rung":bells_rung,
 		"flasks":flasks,"trial":in_trial,"seals":seals,"play_time":play_time,"battle_time":battle_time,"roster":roster,"undead":undead,"ritual":fight.ritual_used,"player_hp":player_hp,"explored":field.explored.duplicate(),
 		"wave":fight.wave,"kills":fight.kills,"perfects":fight.perfects,"earned":fight.earned,
@@ -1276,6 +1305,8 @@ func _restore_checkpoint(retry := true) -> void:
 		play_time = checkpoint.play_time
 		battle_time = checkpoint.battle_time
 	won = false
+	left_gate = false
+	loot.restore(checkpoint.loot)
 	chapter_delay = 0.0
 	weapon_level = checkpoint.weapon
 	shop.restore(checkpoint.shop)
@@ -1310,12 +1341,13 @@ func _restore_checkpoint(retry := true) -> void:
 	field.zones.clear()
 	field.history.clear()
 	field.route.clear()
-	field.pending.clear()
 	field.saved = field._safe(checkpoint.saved)
 	field.items = checkpoint.items.duplicate(true)
 	for item in field.items:
 		if _blocked(item.pos,0.105):
 			item.pos = field._safe(item.pos)
+	if shop.target_chest().is_finite():
+		track(4)
 	field.coins = checkpoint.coins
 	field.bells = checkpoint.bells
 	if checkpoint.blessing:

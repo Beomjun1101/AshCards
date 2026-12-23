@@ -1,7 +1,6 @@
 extends "res://field_overlay.gd"
 
 # The same spatial queries drive scouting cards, relics and enemy diversions.
-const Ranks = preload("res://cards/card_ranks.gd")
 const DIRECTIONS := [Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN]
 const NAMES := {
 	"pool":"물웅덩이", "ash":"잿불", "trap":"덫", "coin":"동전", "chest":"보물함",
@@ -36,7 +35,6 @@ var message := ""
 var prompt := ""
 var coins := 0
 var bells := 0
-var pending := {}
 var source_rank := 0
 var delayed: Array[Dictionary] = []
 var current_target := Vector2.ZERO
@@ -261,50 +259,22 @@ func tell(text: String, duration := 2.5) -> void:
 	timers["message"] = duration
 
 
-func give(card: Resource) -> bool:
-	for i in 5:
-		if city.loadout.card_at(i) == null and city.loadout.equip(i,card):
-			city.selected_slot = i
-			city.card_arm.queue_redraw()
-			tell("%d번  %s · %s" % [i+1,Ranks.INFO[card.rank].label,card.title],4.0)
-			return true
-	tell("빈 슬롯이나 등급 한도가 부족하다")
-	return false
-
-
-func _chest(item: Dictionary, free := false) -> void:
-	var cost: int = 0 if free else item.rank-1
-	if coins < cost:
-		tell("동전 %d개가 더 필요하다" % (cost-coins))
+func _chest(item: Dictionary, remote := false) -> void:
+	if not item.active or item.kind!="chest" or city.practice_id>0 or city.hall.inside:
 		return
-	if not item.has("reward"):
-		item.reward = city.library.draw_rank(item.rank)
-	var reward = item.reward
-	if give(reward):
-		city.sound.cue("chest")
-		coins -= cost
-		item.active = false
-	else:
-		pending = {"card":reward,"item":item,"cost":cost,"origin":city.player}
-
-
-func exchange(slot: int) -> void:
-	if pending.is_empty():
+	var index := items.find(item)
+	if index<0:
 		return
-	if city.loadout.equip(slot,pending.card):
-		coins -= pending.cost
-		pending.item.active = false
-		city.sound.cue("chest")
-		city.selected_slot = slot
-		city.card_arm.queue_redraw()
-		tell("%s 장착" % pending.card.title)
-	else:
-		tell("등급 한도 초과 · 같은 등급의 카드를 선택하세요")
-	pending.clear()
+	item.active = false
+	city.shop.chest_opened(item)
+	city.loot.chest(index,remote)
+	city.sound.cue("chest")
+	if not city.in_combat and city.chapter_delay<=0:
+		city._save_checkpoint()
 
 
 func interact() -> void:
-	if city.won or city.player_hp<=0 or not pending.is_empty():
+	if city.won or city.player_hp<=0:
 		return
 	for kind in ["chest","shrine","bell"]:
 		var item := _nearest(kind)
@@ -314,6 +284,7 @@ func interact() -> void:
 			_chest(item)
 		elif kind=="bell":
 			bells += 1
+			city.loot.feats.bell(city)
 			item.active = false
 			city.sound.cue("bell")
 			coins += 1
@@ -325,7 +296,7 @@ func interact() -> void:
 				enable("rescue",3600.0)
 			else:
 				tell("뱃사공의 종 %d / 3 · H 약병 %d / 3" % [bells,city.flasks],4.5)
-			if city.live and city.chapter_delay<=0.0:
+			if city.practice_id==0 and city.chapter_delay<=0.0:
 				city._save_checkpoint()
 		elif city.player_hp < city.PLAYER_MAX_HP:
 			city.player_hp = city.PLAYER_MAX_HP
@@ -431,7 +402,10 @@ func _action(op: String, key: String, combat: bool) -> void:
 				"take":
 					item.active = false
 					coins += 1
-				"pull": item.pos = _travel(city.player,_direction("front")*0.32)
+				"pull":
+					item.pos = _travel(city.player,_direction("front")*0.32)
+					if item.kind=="chest" and city.tracking==4:
+						city.track(4)
 				"disarm":
 					item.active = false
 					tell(NAMES[key]+" 제거")
@@ -555,8 +529,6 @@ func magic_lights() -> PackedVector2Array:
 
 func _touch_items() -> void:
 	prompt = ""
-	if not pending.is_empty() and (city.in_combat or city.player.distance_to(pending.origin)>1.5):
-		pending.clear()
 	var protected := active("ward") or active("cleanse") or active("high")
 	var on_planks := false
 	for item in items:
@@ -571,8 +543,8 @@ func _touch_items() -> void:
 			continue
 		if item.kind in ["chest","shrine","bell"] and city._has_path(city.player,item.pos):
 			if item.kind=="chest":
-				var fee: String = "무료" if item.rank==1 else "동전 %d" % (item.rank-1)
-				prompt = "F   %s 보물함 열기 · %s" % [Ranks.INFO[item.rank].label,fee]
+				var guaranteed: bool = city.loot.first_chest or city.loot.rare_misses>=5
+				prompt = "F   무료 보물함 열기   ·   "+("레어 확정" if guaranteed else "레어 15%")
 			elif prompt.is_empty():
 				prompt = "F   성소에서 회복" if item.kind=="shrine" else "F   뱃사공의 종 울리기 · %d / 3" % bells
 		if d>0.32:
@@ -743,6 +715,8 @@ func wound(melee: bool) -> void:
 		city.player = _travel(city.player,(city.player-city.enemy).normalized()*0.16)
 	city.fight.hurt = 0.36
 	city.sound.cue("hurt")
+	if city.loot.phase_two and not city.loot.boss_done and not city.hall.inside:
+		city.loot.phase_hit = true
 	city.player_hp = maxi(0,city.player_hp-1)
 	if city.player_hp == 0 and active("rescue"):
 		timers["rescue"] = 0.0

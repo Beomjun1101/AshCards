@@ -145,6 +145,7 @@ func _run() -> void:
 	assert(not c.live)
 	c.fresh=c.checkpoint.duplicate(true)
 	c.loadout.equip(0,c.library.by_id(1))
+	c.loot.start(c,1,837)
 	_press(KEY_I)
 	_press(KEY_ENTER)
 	assert(c.menu.mode=="gear" and c.gear==[0,0,0])

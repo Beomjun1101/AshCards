@@ -13,14 +13,16 @@ const INK := Color("#131415")
 const GUTTER := Color("#0e0e0f")
 
 var _library: RefCounted
+var _loot: RefCounted
 var _font: Font
 var _card: Resource
 var _id := 1
 var _details := false
 
 
-func setup(library: RefCounted, font: Font) -> void:
+func setup(library: RefCounted, font: Font, loot: RefCounted) -> void:
 	_library = library
+	_loot = loot
 	_font = font
 	size = Vector2(480, 270)
 	z_index = 20
@@ -111,7 +113,10 @@ func _draw() -> void:
 		return
 	draw_rect(Rect2(52, 53, 91, 147), GUTTER)
 	draw_texture_rect(_card.face_art, Rect2(49, 50, 88, 144), false)
-	_text(48, 216, "Tab   효과 상세", BRASS)
+	var status := "발견" if _id in _loot.seen else "미발견"
+	var history := "%s   ·   %d / 330" % [status, _loot.seen.size()]
+	_text(93 - floori(_width(history)*0.5), 208, history, PAPER)
+	_text(48, 223, "Tab   효과 상세", BRASS)
 	# The chapter tabs double as numeric shortcuts.
 	var x := 191
 	for chapter in CHAPTERS.size():
@@ -134,10 +139,29 @@ func _draw() -> void:
 	_text(192, 166, "피해량  %d" % _card.power, tone)
 	_text(278, 166, "재사용  %.1f초" % _card.cooldown, tone)
 	_text(374, 166, "한도  %d장" % Ranks.INFO[rank].carry_limit, tone)
-	draw_rect(Rect2(192, 186, 249, 28), Color("#38322b"))
-	_rule(192, 186, 249, PATINA)
-	_rule(192, 213, 249, PATINA)
-	_text(252, 204, "T    이 카드로 연습하기", PAPER)
+	_text(192, 186, "획득", BRASS)
+	_text(231, 186, _source(), PAPER)
+	draw_rect(Rect2(192, 196, 249, 23), Color("#38322b"))
+	_rule(192, 196, 249, PATINA)
+	_rule(192, 218, 249, PATINA)
+	_text(252, 211, "T    이 카드로 연습하기", PAPER)
+
+
+func _source() -> String:
+	match _card.rank:
+		0:
+			return "일반 적  ·  커먼까지 최대 %d명" % (50 - _loot.common_misses)
+		1:
+			var pool: int = _loot.RARE.find_custom(func(ids): return _id in ids)
+			var district: String = _loot.REGIONS[pool] if pool<6 else "전 지역"
+			return "%s · 레어까지 %d상자 이내" % [district, 1 if _loot.first_chest else 6 - _loot.rare_misses]
+		2:
+			var index: int = _loot.EPIC.find_custom(func(ids): return _id in ids)
+			return "%d장  %s 구조" % [2 + floori(index/3.0), _loot.QUESTS[index]]
+		3:
+			var index: int = _loot.UNIQUE.find_custom(func(ids): return _id in ids)
+			return "%d장  %s 처치" % [index+1, _loot.BOSSES[index]]
+	return "업적  ·  V 보상에서 조건 확인"
 
 
 func _width(value: String) -> int:

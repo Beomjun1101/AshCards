@@ -41,6 +41,15 @@ func _cross(n: int) -> void:
 	var coins: int = city.field.coins
 	city.won=true
 	menu.open("passage")
+	if city.loot.awaiting_choice():
+		menu.handle(KEY_ENTER)
+		assert(city.collection.visible and city.chapter==n-1)
+		for rank in [2,3]:
+			if not city.loot.options(rank).is_empty():
+				city.collection.handle(KEY_ENTER)
+				city.collection.handle(KEY_ENTER)
+		city.collection.handle(KEY_ESCAPE)
+		assert(not city.loot.awaiting_choice())
 	if n%2:
 		menu.handle(KEY_DOWN)
 	menu.handle(KEY_ENTER)
@@ -49,7 +58,7 @@ func _cross(n: int) -> void:
 	assert(city.loadout.card_at(0).catalog_id==card and city.field.coins==coins)
 	assert(city.field.explored.size()==1 and city.field.bells==0)
 	assert(city.field.items.size()==city.street.field_art.pieces.size())
-	assert(city.shop.stock.size()==3 and city.shop.exterior.get_child_count()==3)
+	assert(city.shop.chest==-1 and city.shop.exterior.get_child_count()==3)
 	assert(city.player.is_equal_approx(city.START) and not city._blocked(city.player,0.11))
 	assert(city.checkpoint.chapter==n and city.fight.wave==0)
 	assert(city.player_hp==7 and city.PLAYER_MAX_HP==7)
@@ -128,7 +137,7 @@ func _trial(n: int) -> void:
 	menu.handle(KEY_ENTER)
 	assert(city.in_trial and not city.won and city.encounters.size()==start+7)
 	for i in 7:
-		assert(city.fight.blessed_slot==0 and city.fight.wave==start+i)
+		assert(city.loadout.card_at(city.fight.blessed_slot) and city.fight.wave==start+i)
 		if i==3:
 			var restore := _store()
 			city.player_hp=0

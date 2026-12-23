@@ -33,7 +33,7 @@ func setup(game: Node, face: Font) -> void:
 func _process(delta: float) -> void:
 	if city == null:
 		return
-	if city.won or city.player_hp <= 0 or city.codex.visible or city.shop.visible or city.menu.visible:
+	if city.won or city.player_hp <= 0 or city.collection.visible or city.codex.visible or city.shop.visible or city.menu.visible:
 		visible = false
 		if city.won or city.player_hp <= 0:
 			_damage.clear()

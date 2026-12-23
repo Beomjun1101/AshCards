@@ -16,7 +16,7 @@ const LEGEND := [
 	["우클릭  /  1 ~ 5","선택 카드 또는 슬롯별 카드 사용"],
 	["휠  /  Tab","카드 선택과 전투 대상 변경"],
 	["Space","이동 방향으로 회피 · 가만히 있으면 뒤로"],
-	["F  /  C","상점과 보물함 이용 · 카드 도감"],
+	["F  /  C  /  V","상점과 보물함 이용 · 도감 · 카드 보상"],
 	["Esc  /  M  /  B","일시 정지 · 전체 소리 · 배경음악"],
 	["G  /  H  /  I","길 안내 · 약병 사용 · 장비 강화"]
 ]
@@ -75,9 +75,11 @@ func open(page: String) -> void:
 					actions.append([city.hall.name_of(key),"fixture",key])
 				choice = ["A","B","V","S"].find(city.hall.aim)
 			else:
-				if not city.in_trial:
+				if not city.in_trial or city.cleared():
 					actions.append([city.hall.TITLES[city.chapter],"track"])
-				choice = city.tracking
+				if city.shop.target_chest().is_finite():
+					actions.append(["보물함","chest"])
+				choice = actions.size()-1 if city.tracking==4 else city.tracking
 		"passage":
 			for i in 2:
 				actions.append([city.Campaign.GIFTS[city.chapter*2+i][0],"take"])
@@ -127,8 +129,8 @@ func _select() -> void:
 		"fixture":
 			city.hall.choose(city,actions[choice][2])
 			_resume()
-		"track":
-			city.track(choice)
+		"track","chest":
+			city.track(4 if action=="chest" else choice)
 			_resume()
 		"trial":
 			city.accept_trial()
@@ -139,6 +141,9 @@ func _select() -> void:
 			city.leave_trial()
 			open("victory" if city.chapter==5 else "passage")
 		"take":
+			if city.loot.awaiting_choice():
+				city.collection.open_rewards()
+				return
 			city._cross_gate(choice)
 			_resume()
 		"rescue":
@@ -170,6 +175,18 @@ func handle(key: Key) -> void:
 			help = false
 			queue_redraw()
 		return
+	if city.at_gate():
+		if key==KEY_K:
+			city.collection.open_storage("gate")
+			return
+		if key==KEY_V:
+			city.collection.open_rewards()
+			return
+		if key==KEY_ESCAPE:
+			city.won = false
+			city.left_gate = true
+			_resume()
+			return
 	if (mode=="guide" and key in [KEY_G,KEY_ESCAPE]) or (mode=="gear" and key in [KEY_I,KEY_ESCAPE]):
 		_resume()
 		return
@@ -296,6 +313,9 @@ func _draw() -> void:
 	if actions.size()>3:
 		return
 	_bar(34,234,32,1,PATINA)
+	if mode=="victory":
+		_gate_keys(34,252)
+		return
 	_txt(34,252,"M   전체 소리 "+("꺼짐" if city.sound.muted else "켜짐"),DULL)
 	_txt(155,252,"B   배경음악 "+("꺼짐" if city.sound.music_muted else "켜짐"),DULL)
 	_txt(346,252,"위아래 선택   ·   Enter",DULL)
@@ -352,10 +372,19 @@ func _button(i: int) -> Rect2:
 	if mode=="gear":
 		return Rect2(42,76+i*41,396,37)
 	if mode=="guide":
-		return Rect2(40,98+i*28,196,24)
+		return Rect2(40,98+i*(26 if actions.size()==5 else 28),196,24)
 	if mode in ["passage","rescue","oath"]:
 		return Rect2(40,117+i*36,400,32)
 	return Rect2(30,143+i*26,174,24)
+
+
+func _gate_keys(x: int, y: int) -> void:
+	var reward := "V  카드 보상"
+	if city.loot.awaiting_choice():
+		reward = "V  미수령 카드 선택"
+	elif not city.loot.options(4).is_empty():
+		reward = "V  레전더리 선택"
+	_txt(x,y,"K  보관함     "+reward+"     Esc  거리로",BRASS)
 
 
 func _choice_page() -> void:
@@ -382,7 +411,7 @@ func _choice_page() -> void:
 		heading = story[0]
 		account = story[1]
 		legend = "구조 요청     /     동전 %d     ·     지금까지 %d팀 구조" % [city.field.coins,city.rescued]
-		hints = ["추격대와 한 번 더 싸운 뒤 체력을 모두 회복한다.",
+		hints = ["추격대 격퇴 · 체력 회복 · 에픽 후보 2장 추가",
 			"동전 %d개를 내고 전투 없이 구한다." % city.Campaign.SUPPLIES,
 			"구조를 포기하고 체력을 모두 회복한다."]
 	_bar(20,12,440,246,Color(INK,0.95))
@@ -403,11 +432,14 @@ func _choice_page() -> void:
 			_stamp(52,y+15,BRASS)
 		_txt(63,y+20,actions[i][0],(PAPER if picked else DULL) if available else LOW)
 		_txt(174,y+20,hints[i],(METAL if picked else DULL) if available else LOW)
-	if passage:
-		_bar(40,202,400,1,PATINA)
-		_txt(41,224,city.Campaign.TASKS[chapter+1],METAL)
-	elif mode=="oath":
-		_txt(41,219,"승리하면 인장을 얻고 약병을 채운다. 도중에 포기할 수 있다.",METAL)
+	if passage or mode=="oath":
+		_bar(40,198,400,1,PATINA)
+		var warning: String = city.loot.feats.warning(city)
+		var tip: String = city.Campaign.TASKS[chapter+1] if passage else "완주하면 인장을 얻고 약병을 채운다."
+		_txt(41,217,warning if warning else tip,METAL)
+		_gate_keys(41,243)
+		_txt(367,243,"Enter  결정",DULL)
+		return
 	var prompt := "위아래 선택    ·    Enter 결정"
 	if mode=="rescue" and choice==1 and city.field.coins<city.Campaign.SUPPLIES:
 		prompt = "동전이 부족합니다"
@@ -435,11 +467,14 @@ func _guide_page() -> void:
 		_txt(63,y+18,actions[i][0],PAPER if picked else DULL)
 		var goal: String = city.Campaign.GATES[city.chapter] if city.cleared() else "전투 %d" % (city.fight.wave+1)
 		var flags: int = city.vaults[city.chapter]
-		var status: String = [goal,"%d / 3" % city.field.bells,"동전 %d" % city.field.coins,"완료" if flags==7 else "별철 +2"][i]
+		var status: String = [goal,"%d / 3" % city.field.bells,"동전 %d" % city.field.coins,"완료" if flags==7 else "별철 +2","안내 중"][i]
+		if actions[i][1]=="chest":
+			status = "안내 중"
 		if city.hall.inside:
 			status = "출구" if i==3 else ("완료" if flags & (1<<i) else ("잠김" if i==2 and flags!=3 else "미완료"))
 		_txt(226-ceili(font.get_string_size(status,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x),y+18,status,BRASS)
-	_txt(40,224,"F 조사   ·   I 장비   ·   H 약병" if city.hall.inside else "2장부터 종 3개  ·  출구에서 시련",METAL)
+	if actions.size()<5:
+		_txt(40,224,"F 조사   ·   I 장비   ·   H 약병" if city.hall.inside else "2장부터 종 3개  ·  출구에서 시련",METAL)
 	_txt(40,244,"G  닫기     위아래 선택     Enter  안내",BRASS)
 	_txt(272,244,"새벽의 인장   %d / 5" % city.seals,BRASS)
 

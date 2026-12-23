@@ -59,6 +59,7 @@ func _run() -> void:
 	# Pin one card only for reproducible checks of the light and projectile.
 	var fire = city.library.by_id(1)
 	assert(city.loadout.equip(0, fire))
+	city.loot.start(city,1,837)
 	city.player = city.START
 	city._request_cast(0)
 	assert(city.cooldowns[0] == 5.0)

@@ -1,6 +1,7 @@
 extends Node3D
 
-const Ranks = preload("res://cards/card_ranks.gd")
+# Legacy chest numbers select weathering only. Every chest has the same odds.
+const TRIM := [Color("#70a9cd"),Color("#96b9c2"),Color("#6588ae"),Color("#829fae")]
 const WOOD := Color("#87573a")
 const IRON := Color("#52535b")
 const STONE := Color("#918a7d")
@@ -49,7 +50,7 @@ func _model(kind: String, rank: int) -> ArrayMesh:
 	builder.begin(Mesh.PRIMITIVE_TRIANGLES)
 	match kind:
 		"chest":
-			_chest(Ranks.INFO[clampi(rank, 1, 4)].color)
+			_chest(TRIM[rank-1])
 		"coin":
 			_round(0.052,0.052,-0.009,0.009,BRONZE,12,JEWEL)
 			_round(0.04,0.04,-0.01,0.01,Color("#a46232"),12,JEWEL)

@@ -24,7 +24,7 @@ func _run() -> void:
 	menu.handle(KEY_UP)
 	menu.handle(KEY_ENTER)
 	assert(not menu.visible and city.fight.wave==0 and city.loadout.card_at(0).rank==0)
-	assert(city.shop.stock.size()==3)
+	assert(city.shop.chest==-1 and city.loot.owned.size()==1)
 	city.player = Vector2(11.52,23.35)
 	city.field.interact()
 	assert(city.loadout.card_at(1).rank==1)
@@ -32,14 +32,18 @@ func _run() -> void:
 	city._reset_watch(1)
 	city._damage_enemy(6,0)
 	city.player_hp = 3
-	city.field.coins = 9
+	city.field.coins = city.shop.UPGRADES[0]+city.shop.GUIDE_COST
 	city.player = city.shop.locations[0]
 	city.shop.open_at(0)
 	city.shop.handle_key(KEY_6)
 	city.shop.handle_key(KEY_2)
 	city.shop.close()
 	assert(city.checkpoint.weapon==1 and city.checkpoint.coins==0)
-	assert(city.checkpoint.shop.sold[0][1] and city.checkpoint.selected==2)
+	var selected: int = city.selected_slot
+	var owned: Array = city.loot.owned.duplicate()
+	var destination: Vector2 = city.shop.target_chest()
+	assert(destination.is_finite() and destination!=Vector2(11.52,23.35))
+	assert(city.checkpoint.shop.chest>=0 and city.checkpoint.selected==selected)
 	var path := "user://test-ashcards-%d.save" % Time.get_ticks_usec()
 	assert(Record.write(city.fresh,path))
 	assert(Record.write(city.checkpoint,path))
@@ -47,15 +51,15 @@ func _run() -> void:
 	assert(DirAccess.remove_absolute(path)==OK)
 	assert(not progress.is_empty())
 	city._start_new()
-	assert(city.fight.wave==0 and city.weapon_level==0 and not city.shop.sold[0][1])
+	assert(city.fight.wave==0 and city.weapon_level==0 and city.shop.chest==-1)
 	menu.data = progress
 	menu.open("title")
 	assert(menu.actions[0][1]=="load")
 	menu.handle(KEY_ENTER)
 	assert(city.player_hp==3 and city.fight.wave==1 and city.fight.alive()==1)
-	assert(city.weapon_level==1 and city.shop.sold[0][1] and city.field.coins==0)
-	assert(city.loadout.card_at(1).catalog_id==reward and city.selected_slot==2)
-	assert(city.loadout.card_at(2).catalog_id==city.shop.stock[0][1])
+	assert(city.weapon_level==1 and city.destination==destination and city.tracking==4 and city.field.coins==0)
+	assert(city.loadout.card_at(1).catalog_id==reward and city.selected_slot==selected)
+	assert(city.loot.owned==owned and city.shop.target_chest()==destination)
 	assert(city.loadout.card_at(3)==null)
 	menu.open("pause")
 	menu.handle(KEY_UP)
@@ -70,6 +74,7 @@ func _run() -> void:
 	menu.handle(KEY_R)
 	assert(city.player_hp==city.PLAYER_MAX_HP and city.weapon_level==1)
 	assert(city.fight.members[0].hp==0 and city.fight.target==1)
+	assert(city.tracking==4 and city.destination==destination and city.loot.owned==owned)
 	var sound = city.sound
 	assert(sound.music.size()==3 and sound.BANK.size()==6)
 	for track in sound.TRACKS:

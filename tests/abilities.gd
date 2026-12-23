@@ -16,6 +16,7 @@ func _initialize() -> void:
 # previous plan. A hurt player, winding-up enemy and position history make
 # healing, counters and rewinds observable without advancing the renderer.
 func _reset(card: Resource, battle: bool) -> void:
+	city.loot.restore(city.fresh.loot)
 	city.cast_card = card
 	city.shot_card = card
 	city.in_combat = battle
@@ -94,6 +95,7 @@ func _run() -> void:
 	city.set_physics_process(false)
 	city.set_process(false)
 	field = city.field
+	city.fresh=city.checkpoint.duplicate(true)
 	initial_items = field.items.duplicate(true)
 	var chests := {}
 	for item in initial_items:
@@ -153,7 +155,7 @@ func _run() -> void:
 	assert(skipped == COMBAT_ONLY)
 	assert(signatures[0].size() == 320 and signatures[1].size() == 330 and executed == 650)
 	_check_casts()
-	print("PASS: 330 cards, 320 exploration and 330 battle plans, 10 combat-only, 4 chest ranks, 330 combat casts")
+	print("PASS: 330 cards, 320 exploration and 330 battle plans, 10 combat-only, 4 chest finishes, 330 combat casts")
 	quit()
 
 

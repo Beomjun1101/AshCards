@@ -112,7 +112,7 @@ static func explain(action: String, combat: bool) -> String:
 		"trap", "snare": return place + "에 적을 기절시키는 덫을 놓는다"
 		"scorch": return place + "에 초당 피해 1을 주는 불길을 낸다"
 		"take": return "가까운 " + obj + " 한 개 줍는다"
-		"open": return "가까운 " + obj + " 무료로 연다"
+		"open": return "원격 개봉 · 카드가 없으면 동전 4개"
 		"disarm": return "가까운 " + obj + " 없앤다"
 		"pull": return "가까운 " + obj + " 내 앞으로 끌어온다"
 		"side": return "적을 " + toward + " 밀친다"

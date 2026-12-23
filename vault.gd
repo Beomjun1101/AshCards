@@ -102,6 +102,7 @@ var facade := Vector2i(-1,-1)
 var normal := Vector2.ZERO
 var fixtures := {}
 var current := 0
+var resonant := false
 var aim := "A"
 var art: Node3D
 
@@ -180,11 +181,12 @@ func _arrive(c: Node) -> void:
 
 
 func enter(c: Node) -> void:
-	if inside or c.in_combat or c.chapter_delay>0 or c.in_trial or c.practice_id!=0:
+	if inside or c.in_combat or c.chapter_delay>0 or (c.in_trial and not c.cleared()) or c.practice_id!=0:
 		return
 	c._save_checkpoint()
 	for key in STORED:
 		outdoor[key] = c.get(key)
+	c.in_trial = false
 	inside = true
 	current = 0
 	fixtures.clear()
@@ -277,6 +279,10 @@ func checkpoint(c: Node) -> void:
 	cp.earned = c.fight.earned
 	cp.vaults = c.vaults.duplicate()
 	cp.gear = c.gear.duplicate()
+	cp.loot = c.loot.snapshot()
+	cp.selected = c.selected_slot
+	for i in 5:
+		cp.slots[i] = c.loadout.card_at(i)
 	cp.ore = c.ore
 	if c.live and not c.Record.write(cp):
 		c.field.tell("이번 실행 중에만 기록됩니다.",4.0)
@@ -391,7 +397,8 @@ func challenge(c: Node, key: String) -> void:
 	var rule: String = RULE[c.chapter] if key=="V" else ""
 	c.encounters = [[0,name_of(key)+" 수호대",wave,0,0,false,rule]]
 	c._reset_watch(0)
-	if c.field.active("attune_"+key):
+	resonant = c.field.active("attune_"+key)
+	if resonant:
 		for m in c.fight.members:
 			m.stun = 2.0
 		c.field.timers.erase("attune_"+key)
@@ -403,6 +410,8 @@ func challenge(c: Node, key: String) -> void:
 
 func defeated(c: Node) -> void:
 	c.vaults[c.chapter] |= current
+	if resonant:
+		c.loot.feats.attune(c,current)
 	if current==4:
 		c.ore += 2
 		c.field.tell("금고 개방 · 별철 +2   I 장비 강화",4.0)
@@ -414,4 +423,3 @@ func defeated(c: Node) -> void:
 	choose(c)
 	art.sync(c)
 	checkpoint(c)
-

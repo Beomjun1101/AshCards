@@ -183,11 +183,12 @@ func dodge() -> void:
 			break
 
 
-func _perfect() -> void:
+func _perfect(shock := false) -> void:
 	if counter>0.0:
 		return
 	counter = 1.8
 	perfects += 1
+	city.loot.feats.perfect(city,shock)
 	for i in 5:
 		city.cooldowns[i] = maxf(0.0,city.cooldowns[i]-(3.0 if 5 in city.gifts else 1.0))
 	city.field.tell("절묘한 회피 · 반격 피해 +2",1.45)
@@ -306,6 +307,7 @@ func interrupt_ritual(damage: int) -> void:
 	break_left -= damage
 	if break_left<=0 or members[0].hp<=0:
 		chanting = false
+		city.loot.feats.interrupt(city)
 		city.sound.ritual(false)
 		members[0].windup = 0.0
 		members[0].recovery = 1.35

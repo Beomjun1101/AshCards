@@ -142,11 +142,11 @@ func _run() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	await physics_frame
 	fight = city.fight
-	# Seed 837 gives a trap, splash, pierce and barrier in that order.
-	# None of these rewards moves the player or skips a part of the route.
+	# Fix both combat and the separate journey reward stream.
 	seed(837)
 	assert(city.player==city.START)
 	assert(city.loadout.equip(0,city.library.by_id(1)))
+	city.loot.start(city,1,837)
 	# West bank. Stay in the one-tile market alley between the houses.
 	assert(_walk(Vector2(11.45,23.86)))
 	_press(KEY_F)

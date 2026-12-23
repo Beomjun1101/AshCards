@@ -15,6 +15,7 @@ func _initialize() -> void:
 func _run() -> void:
 	city = load("res://pixel_city.tscn").instantiate()
 	root.add_child(city)
+	city.fresh=city.checkpoint.duplicate(true)
 	city.set_physics_process(false)
 	field = city.field
 	assert(city.MAP_SIZE == Vector2i(52, 44))
@@ -121,7 +122,9 @@ func _check_bells() -> void:
 	field.wound(false)
 	assert(city.player_hp==city.PLAYER_MAX_HP and not field.active("rescue"))
 	city._restore_checkpoint()
-	assert(field.bells==0 and field.coins==before)
+	assert(field.bells==3 and field.coins==before+3 and field.active("rescue"))
+	city.checkpoint = city.fresh.duplicate(true)
+	city._restore_checkpoint()
 
 
 func _check_chapters() -> void:
@@ -159,10 +162,9 @@ func _check_chapters() -> void:
 			assert(city.player.is_equal_approx(city.START) and field.coins == coins)
 			assert(city.loadout.card_at(1).catalog_id == reward)
 			assert(city.cooldowns[1] == 0.0)
-		elif wave == 2:
-			assert(city.loadout.card_at(2).rank == 2)
-		elif wave == 4:
-			assert(city.loadout.card_at(3).rank == 3)
+		elif wave in [2,4]:
+			for id in city.loot.owned:
+				assert(id<=200)
 	assert(city.cleared() and city.fight.alive() == 0)
 	city.player = city.EXIT
 	city._physics_process(TICK)

@@ -29,7 +29,7 @@ const ROUTES := [
 # street props and field items. Water (~) cuts the pavement and blocks movement.
 # Bridge lanes (=) can also carry item glyphs. The first and last
 # rows and columns are the city's border walls.
-# # building, a cold lamp, L dim lamp, O barrel, $ coin, 1..4 treasure rank,
+# # building, a cold lamp, L dim lamp, O barrel, $ coin, 1..4 chest finish,
 # H healing shrine, B bell, t jaw trap, * smouldering ash, f flood and plank.
 const PLANS := [
 	[],
