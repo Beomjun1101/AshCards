@@ -22,6 +22,19 @@ const WINDOWS := [
 	[[4,16,12,18],[18,16,12,18],[32,16,12,18],[3,45,26,18]],
 	[[17,18,14,17],[28,45,12,15]], [[4,16,40,18]], [], []
 ]
+const TRADES := [
+	["빵집", "방앗간", "제과점"], ["선술집", "여관", "양조장"], ["대장간", "갑옷 공방", "검 제작소"],
+	["상인 회관", "직물 길드", "환전소"], ["약방", "연금술 공방", "약초상"], ["경비초소", "서고", "파수대"],
+	["포목점", "과일 노점", "염색소"], ["목조 주택", "목수의 집", "통 제조소"], ["철문", "창고", "성문"],
+	["교회", "종탑", "예배당"], ["주랑 시장", "항아리 상점", "도예 공방"]
+]
+const BANNERS := [Color("#973e34"), Color("#366467"), Color("#80532e")]
+const PALE := Color("#d4b675")
+const OAK := Color("#76503b")
+const CHARCOAL := Color("#201d21")
+const PLASTER := Color("#b3a383")
+var trades := {}
+var variation := 0
 var surfaces := SurfaceTool.new()
 var vertex_count := 0
 var kind := 0
@@ -30,6 +43,10 @@ var face_count := 0
 var lower := 0.0
 var entrance := Node3D.new()
 var sections: Array[MultiMeshInstance3D] = []
+
+
+func trade_at(cell: Vector2i) -> String:
+	return trades.get(cell, "")
 
 
 func build(world: Node2D, heights: Array, material: ShaderMaterial) -> void:
@@ -41,6 +58,9 @@ func build(world: Node2D, heights: Array, material: ShaderMaterial) -> void:
 			if not style:
 				continue
 			var box: Rect2 = world._footprint(cell)
+			var lot := absi(hash(cell))
+			var detail := lot % 3
+			trades[cell] = TRADES[style - 1][detail]
 			for dir in [Vector2i.LEFT, Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN]:
 				if world._cell(cell + dir) != 0:
 					continue
@@ -51,13 +71,17 @@ func build(world: Node2D, heights: Array, material: ShaderMaterial) -> void:
 				var width := box.size.y if dir.x else box.size.x
 				var setback := (center - base).dot(normal) - (box.size.x if dir.x else box.size.y) * 0.5
 				var shift := (base - center).dot(right)
-				var key := Vector4i(style, roundi(setback * 100), roundi(width * 100), roundi(shift * 200))
+				# Mirror the carpentry and vary floor pitch independently of shop type.
+				var flip := -1.0 if (lot & 4) else 1.0
+				var rise := 0.97 + (lot >> 5) % 9 * 0.013
+				var key := Vector4i(style + 100 * detail, roundi(setback * 100), roundi(width * 100), roundi(shift * flip * 200))
 				if not groups.has(key):
 					groups[key] = []
-				groups[key].append(Transform3D(Basis(right, Vector3.UP, normal), center))
+				groups[key].append(Transform3D(Basis(right * flip, Vector3.UP * rise, normal), center))
 				face_count += 1
 	for key: Vector4i in groups:
-		kind = key.x
+		kind = key.x % 100
+		variation = key.x / 100
 		height = heights[kind - 1]
 		_begin()
 		lower = -key.y / 100.0
@@ -98,8 +122,12 @@ func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color,
 	surfaces.add_vertex(c)
 	surfaces.set_uv(Vector2(uv.position.x, uv.end.y))
 	surfaces.add_vertex(d)
-	for idx in [0,2,1,0,3,2]:
-		surfaces.add_index(start + idx)
+	surfaces.add_index(start)
+	surfaces.add_index(start+2)
+	surfaces.add_index(start+1)
+	surfaces.add_index(start)
+	surfaces.add_index(start+3)
+	surfaces.add_index(start+2)
 
 
 # Extrude an arbitrary four-sided contour. The back is embedded in masonry.
@@ -141,24 +169,34 @@ func _front(width: float, shift: float) -> void:
 			Vector3(x,LEDGE,lower), STONE.darkened(0.25))
 	_quad(Vector3(-0.5,LEDGE,0),Vector3(-0.5,LEDGE,-0.56),Vector3(0.5,LEDGE,-0.56),
 		Vector3(0.5,LEDGE,0), WOOD.darkened(0.34))
-	_painting(-0.5,0.5,0,39,0)
+	_painting(-0.5,0.5,12,39,0)
+	# Close the exposed cheeks when the next roof is lower.
+	for edge in [-0.499, 0.499]:
+		_quad(Vector3(edge,LEDGE,-0.53), Vector3(edge,LEDGE,0),
+			Vector3(edge,_level(12),0), Vector3(edge,_level(12),-0.53), STONE.darkened(0.2))
 	if kind == 9:
 		_gate(left, width)
 	else:
 		_painting(left,right,39,72,lower)
 		_box(left,0,lower,width,0.072,0.029,STONE)
 		var door: Array = DOORS[kind-1]
-		if not door.is_empty():
+		if not door.is_empty() and kind != 10:
 			var x: float = left + door[0] / 48.0 * width
 			var w: float = width * door[2] / 48.0
 			var top := _level(door[1])
-			var trim := WOOD if kind in [1,7,8] else TRIM
+			var trim := OAK if kind in [1,2,7,8] else TRIM
 			for jamb in [x - 0.022, x + w - 0.014]:
 				_box(jamb,0.045,lower,0.036,top - 0.045,0.060,trim)
 				_box(jamb-0.009,top-0.07,lower,0.054,0.07,0.075,trim)
 			_box(x-0.04,top,lower,w+0.08,0.046,0.083,trim)
 			_box(x-0.035,0,lower,w+0.07,0.056,0.094,STONE.lightened(0.14))
 			_box(x+w*0.74,0.35,lower,0.025,0.047,0.027,Color("#bd9961"))
+			# Wrought hinges and uneven plank doors.
+			for y in [0.18, top - 0.15]:
+				_box(x + 0.019, y, lower + 0.003, w * 0.47, 0.026, 0.012, IRON)
+				_box(x + w * 0.47, y - 0.006, lower + 0.013, 0.024, 0.038, 0.006, IRON)
+			if kind == 8 or variation == 1:
+				_strut(Vector2(x + 0.025,0.21), Vector2(x+w-0.024,top-0.127), lower+0.002, 0.032, 0.012, WOOD)
 		if kind == 11:
 			for center in [0.25, 0.75]:
 				_arch(left + center * width, 0.61, 0.196 * width, 0.24, 0.043, lower, 0.082)
@@ -172,11 +210,11 @@ func _front(width: float, shift: float) -> void:
 			_box(x,0.875,lower,0.045,0.077,-lower+0.04,WOOD)
 			_box(x,0.79,lower,0.045,0.086,0.055-lower*0.4,WOOD)
 	for pane in WINDOWS[kind-1]:
+		if pane[1] >= 39 and kind in [1, 3, 5, 7]:
+			continue
 		_window(pane, width, left)
-	if kind == 7:
-		_awning()
-	elif kind in [2, 4, 6]:
-		_balcony()
+	_upper_details()
+	_trade_front(left, width)
 	_roof()
 
 
@@ -187,7 +225,7 @@ func _window(pane: Array, width: float, start: float) -> void:
 	var top := _level(pane[1])
 	var bottom := _level(pane[1]+pane[3])
 	var z := 0.0 if upper else lower
-	var bay := (upper and kind in [1,3,8]) or (kind == 7 and not upper)
+	var bay := upper and kind in [1,3,8] and variation != 2
 	var out := (0.15 if upper else 0.08) if bay else 0.015
 	if bay:
 		_box(x,bottom,z,w,top-bottom,out-0.003,WOOD)
@@ -235,11 +273,14 @@ func _gate(left: float, width: float) -> void:
 		var p := Vector3(cx+rx*cos(a),spring+ry*sin(a),lower)
 		var q := Vector3(cx+rx*cos(b),spring+ry*sin(b),lower)
 		_quad(q,p,Vector3(p.x,LEDGE,lower),Vector3(q.x,LEDGE,lower),Color("#795349"))
-	for i in range(-5,6):
-		var t := float(i)/5.5
+	var bars := 3 + variation
+	for i in range(-bars, bars+1):
+		var t := float(i)/(bars+0.5)
 		var x := cx + t*rx
 		var h := spring+ry*sqrt(1.0-t*t)
-		_box(x-0.009,0.02,lower-0.092,0.018,h-0.02,0.024,Color("#515561"))
+		var bar_width := 0.069 if variation == 1 else 0.021
+		_box(x - bar_width * 0.5, 0.02, lower-0.094, bar_width, h-0.02,
+			0.023, WOOD.lightened(0.04 * (i%3)) if variation == 1 else Color("#515561"))
 		for y in [0.17,0.485]:
 			_box(x-0.007,y+0.007,lower-0.035,0.014,0.014,0.008,STONE)
 	for y in [0.17,0.485]:
@@ -254,7 +295,7 @@ func _awning() -> void:
 		var x := -0.5 + i / 12.0
 		var a := Vector3(x,0.83,0.31)
 		var b := a + Vector3.RIGHT/12
-		var cloth := Color("#723934") if i % 2 == 0 else Color("#998663")
+		var cloth: Color = BANNERS[variation] if i % 2 == 0 else PLASTER
 		_quad(a,b,Vector3(b.x,1.057,0.004),Vector3(a.x,1.057,0.004),cloth)
 		_box(x,0.761,0.30,1.0/12,0.07,0.014,cloth)
 
@@ -270,18 +311,41 @@ func _balcony() -> void:
 
 func _roof() -> void:
 	var y := _level(12)
+	var peak := height + 0.04 + variation*0.087
+	var roof: Color = [SLATE,Color("#704640"), Color("#454e56")][variation]
 	_box(-0.5,y-0.046,0,1,0.047,0.115,SLATE)
-	var peak := height + 0.04
-	for side in [-1,1]:
-		var a := Vector3(0,peak,0.084)
-		var b := Vector3(side*0.535,y,0.084)
-		var depth := Vector3.FORWARD*0.76
-		_quad(a,b,b+depth,a+depth,SLATE)
-		_quad(a,b,b+Vector3.DOWN*0.04,a+Vector3.DOWN*0.04,STONE)
-		_quad(a,b,Vector3(b.x,y-0.02,0.084),Vector3(0,y-0.02,0.084),SLATE.darkened(0.17))
-	if kind in [1,4,7,9]:
-		_box(0.24,y,-0.43,0.11,height-y+0.12,0.12,WOOD)
-		_box(0.218,height+0.09,-0.45,0.154,0.052,0.16,STONE)
+	if kind == 10:
+		# Square belfry with a tapered spire and cross finial.
+		_box(-0.51,y-0.018,-0.8,1.02,0.085,0.916,STONE)
+		for i in 4:
+			var pivot := Vector3(0,y+0.067,-0.35)
+			var a := pivot + Vector3(-0.51,0,0.51).rotated(Vector3.UP,i*PI*0.5)
+			var b := pivot + Vector3(0.51,0,0.51).rotated(Vector3.UP,i*PI*0.5)
+			var tip := Vector3(0,peak+0.28,-0.35)
+			_quad(a,b,tip+(b-pivot)*0.035,tip+(a-pivot)*0.035,roof)
+		_box(-0.021,peak+0.22,-0.368,0.042,0.32,0.041,PALE)
+		_box(-0.105,peak+0.41,-0.37,0.21,0.04,0.046,PALE)
+	elif kind in [6,9] or (variation == 2 and kind == 4):
+		_box(-0.499,y-0.015,-0.67,0.998,peak-y-0.12,0.715,STONE)
+		for i in 5:
+			_box(-0.496+i*0.214,peak-0.126,-0.204,0.14,0.145,0.259,STONE.lightened(0.07))
+		_box(-0.5,peak-0.182,-0.21,1,0.053,0.278,TRIM)
+	else:
+		var ridge := 0.089 if variation != 1 else -0.12
+		for side in [-1,1]:
+			var a := Vector3(ridge,peak,0.084)
+			var b := Vector3(side*0.505,y,0.084)
+			var depth := Vector3.FORWARD*0.77
+			_quad(a,b,b+depth,a+depth,roof)
+			_quad(a,b,b+Vector3.DOWN*0.045,a+Vector3.DOWN*0.045,WOOD)
+			_quad(a,b,Vector3(b.x,y-0.02,0.084),Vector3(ridge,y-0.02,0.084),PLASTER)
+			_strut(Vector2(ridge,peak),Vector2(b.x,y),0.085,0.049,0.016,WOOD)
+			_strut(Vector2(ridge,y),Vector2(ridge,y).lerp(Vector2(b.x,peak),0.45),
+				0.085,0.03,0.011,WOOD)
+		_box(ridge-0.018,y,0.087,0.036,peak-y,0.019,WOOD)
+	if kind in [1,3,4,7] and variation != 2:
+		_box(0.24,y,-0.43,0.11,peak-y+0.12,0.12,WOOD)
+		_box(0.218,peak+0.09,-0.45,0.154,0.052,0.16,STONE)
 
 
 func _exit_marker(at: Vector2, material: ShaderMaterial) -> void:
@@ -302,3 +366,211 @@ func _exit_marker(at: Vector2, material: ShaderMaterial) -> void:
 	marker.material_override = material
 	entrance.add_child(marker)
 	entrance.visible = false
+
+
+func _strut(p: Vector2, q: Vector2, z: float, width: float, depth: float, tone: Color) -> void:
+	var offset := (q - p).orthogonal().normalized() * width * 0.5
+	var a := Vector3(p.x, p.y, z)
+	var b := Vector3(q.x, q.y, z)
+	var edge := Vector3(offset.x, offset.y, 0)
+	_solid(a + edge, b + edge, b - edge, a - edge, depth, tone)
+
+
+func _upper_details() -> void:
+	var eave := _level(12)
+	if kind in [1,2,4,7,8]:
+		# Heavy uprights, curved-looking knee braces and exposed floor joists.
+		for side in [-1, 1]:
+			var edge: float = side * 0.467
+			_box(edge-0.025,1.028,0,0.05,eave-1.03,0.048,WOOD)
+			_strut(Vector2(edge,1.043),Vector2(side*0.28,1.19),0.003,0.04,0.049,OAK)
+		for i in 5:
+			_box(-0.435 + i*0.204,0.898,lower,0.045,0.043,0.065-lower,OAK)
+		if variation == 1:
+			_box(-0.495,eave-0.135,0,0.99,0.034,0.052,OAK)
+	if kind in [2,4,6] and variation != 2:
+		_balcony()
+	if kind in [2,4,6,10] and variation != 1:
+		var x := -0.44 if kind != 10 else 0.30
+		_pennant(x, 1.41, 0.54, 0.074)
+	if kind == 8:
+		for x in [-0.33, 0.31]:
+			_box(x-0.045,1.064,0,0.09,0.34,0.029,WOOD)
+			_strut(Vector2(x-0.04,1.08),Vector2(x+0.04,1.386),0.03,0.023,0.015,TRIM)
+
+
+func _pennant(x: float, top: float, length: float, z: float) -> void:
+	var fabric: Color = BANNERS[(variation+kind)%3]
+	_box(x-0.025,top,0,0.19,0.023,z+0.018,IRON)
+	for i in 5:
+		var bottom: float = top - length + absf(2.0-i)*0.025
+		_box(x+i*0.027,bottom,z,0.027,top-bottom,0.009 + (i%2)*0.004,
+			PALE if i in [0,4] else fabric.darkened(0.10*(i%2)))
+	_box(x+0.056,top-0.22,z+0.014,0.021,0.15,0.004,PALE)
+	_box(x+0.031,top-0.136,z+0.015,0.07,0.021,0.004,PALE)
+
+
+func _trade_front(left: float, width: float) -> void:
+	var middle := left + width * 0.5
+	match kind:
+		1, 3, 5, 7:
+			var pane: Array = WINDOWS[kind-1].back()
+			var x: float = left + width * pane[0] / 48.0
+			var span: float = width * pane[2] / 48.0
+			_stall(x, span)
+			if kind == 7:
+				_awning()
+			else:
+				_sign(x + span*0.54, kind)
+		2, 4:
+			# Porch with a sloping slate hood above the door.
+			var a := Vector3(middle-width*0.31,0.811,lower+0.23)
+			var b := a + Vector3.RIGHT * width*0.62
+			_quad(a,b,Vector3(b.x,0.937,lower+0.006),Vector3(a.x,0.937,lower+0.006),SLATE)
+			_box(a.x,0.786,a.z-0.025,width*0.62,0.03,0.028,OAK)
+			_sign(left + width * 0.859, kind)
+			for side in [-1,1]:
+				var x: float = middle+side*width*0.383
+				if kind == 2:
+					_keg(x,0.075,lower+0.014,width*0.14)
+				else:
+					_pennant(x-0.067,0.872,0.49,lower+0.047)
+		6:
+			if variation == 1:
+				_sign(left + width*0.19, 4)
+			for x in [left+0.075,left+width-0.13]:
+				_box(x,0,lower,0.056,0.84,0.074,STONE)
+				_box(x-0.02,0,lower,0.096,0.195,0.092,TRIM)
+				_box(x-0.02,0.81,lower,0.096,0.065,0.088,TRIM)
+		8:
+			var x := left + width*0.47
+			_box(x,0,lower,0.056,0.94,0.053,OAK)
+			_strut(Vector2(x + 0.025,0.58),Vector2(x+width*0.355,0.91),lower+0.002,0.048,0.059,WOOD)
+			if variation == 2:
+				_keg(left+width*0.703,0.073,lower+0.008,0.149)
+		10:
+			_chapel(middle, width)
+		11:
+			for side in [-1,1]:
+				var x: float = middle + width * side * 0.25
+				_box(x-width*0.17,0.235,lower,width*0.34,0.041,0.089,OAK)
+				for i in 3:
+					_vessel(x + (i-1)*width*0.089,0.276,lower+0.044,0.047,
+						0.089+0.026*((i+variation)%3),BANNERS[(i+variation)%3])
+
+
+func _stall(x: float, span: float) -> void:
+	# A pair of folded shutters become a shop counter and a rain canopy.
+	var h := 0.738 if kind != 3 else 0.699
+	var back := lower + 0.007
+	_box(x-0.012,0.266,lower,span+0.024,h-0.266,0.006,CHARCOAL)
+	_box(x-0.013,0.23,back,span+0.026,0.053,0.089,OAK)
+	for post in [x-0.024,x+span-0.004]:
+		_box(post,0.16,back,0.026,h-0.13,0.047,WOOD)
+	if kind != 7:
+		var a := Vector3(x-0.04,h-0.039,lower+0.137)
+		var b := a + Vector3.RIGHT * (span+0.08)
+		_quad(a,b,Vector3(b.x,h+0.09,lower),Vector3(a.x,h+0.09,lower),WOOD)
+		_box(a.x,a.y-0.02,a.z-0.02,span+0.08,0.021,0.022,OAK)
+	if kind == 3:
+		# Crossed iron blades, leather grips and a stepped anvil.
+		for s in [-1,1]:
+			var base := Vector2(x+span*(0.5+s*0.29),0.425)
+			var end := Vector2(x+span*(0.5-s*0.306),0.664)
+			var level: float = back + 0.021 + s*0.009
+			_strut(base,end,level,0.026,0.006,TRIM)
+			_strut(base,base+(base-end)*0.193,level,0.022,0.006,OAK)
+			_strut(base+Vector2(-0.04,s*0.031),base+Vector2(0.04,-s*0.031),level,0.018,0.008,PALE)
+		_box(x+span*0.36,0.283,back,span*0.28,0.061,0.074,IRON)
+		_box(x+span*0.24,0.344,back,span*0.52,0.029,0.077,STONE)
+	elif kind == 5:
+		for row in 2:
+			var y := 0.283 + row * 0.188
+			if row:
+				_box(x,y-0.021,back,span,0.021,0.062,OAK)
+			for i in 4:
+				_vessel(x+span*(0.12+i*0.248),y,back+0.032,span*0.167,
+					0.07+0.026*((i*2+row+variation)%3),BANNERS[(i+row)%3].lightened(0.18))
+	elif kind == 7 and variation != 1:
+		for i in 5:
+			var length := 0.144 + 0.03*(i%3)
+			var z := back + 0.089
+			_box(x+i*span/5,0.288-length,z,span/5-0.009,length,0.004,BANNERS[(variation+i)%3])
+			_box(x+i*span/5,0.306-length,z+0.004,span/5-0.009,0.013,0.002,PALE)
+	else:
+		for row in 2:
+			for i in 3-row:
+				var mid := x + span * (0.181 + i*0.31 + 0.15*row)
+				var size := span * 0.249
+				var y := 0.283+0.05*row
+				var dough := Color("#c69654") if kind==1 else Color("#ad6042")
+				_box(mid-size*0.5,y,back+0.019,size,0.033,0.053,dough.darkened(0.19))
+				_box(mid-size*0.35,y+0.033,back+0.024,size*0.7,0.017,0.041,dough)
+
+
+func _vessel(x: float, y: float, z: float, w: float, h: float, clay: Color) -> void:
+	_box(x-w*0.5,y,z-w*0.36,w,h*0.67,w*0.72,clay)
+	_box(x-w*0.23,y+h*0.67,z-w*0.22,w*0.46,h*0.33,w*0.44,clay.lightened(0.12))
+	_box(x-w*0.31,y+h*0.93,z-w*0.27,w*0.62,h*0.07,w*0.54,PLASTER)
+
+
+func _keg(x: float, y: float, z: float, size: float) -> void:
+	_box(x-size*0.5,y,z,size,size*1.45,0.079,OAK)
+	for i in [0.19,1.06]:
+		_box(x-size*0.53,y+size*i,z,size*1.06,0.022,0.084,IRON)
+
+
+func _chapel(x: float, w: float) -> void:
+	_arch(x,0.492,w*0.213,0.328,0.05,lower,0.067)
+	for side in [-1,1]:
+		var foot: float = x + side*w*0.374
+		_box(foot-0.06,0,lower,0.12,1.147,0.084,STONE)
+		_box(foot-0.078,0,lower,0.156,0.204,0.096,TRIM)
+		_box(foot-0.07,0.71,lower,0.14,0.061,0.095,TRIM)
+	for i in 8:
+		var angle := PI * i/4
+		var center := Vector2(0,1.45)
+		_strut(center,center+Vector2.from_angle(angle)*0.216,0.043,0.025,0.03,TRIM)
+		var q := center + Vector2.from_angle(angle+PI/4)*0.216
+		_strut(center+Vector2.from_angle(angle)*0.216,q,0.04,0.044,0.026,STONE)
+	_box(-0.026,0.419,lower+0.002,0.052,0.24,0.043,PALE)
+	_box(-0.086,0.557,lower+0.003,0.172,0.033,0.047,PALE)
+
+
+func _sign(x: float, trade: int) -> void:
+	# Double-sided painted silhouettes on projecting signs are readable down alleys.
+	var icons := {
+		1:[0,10,20,0,62,127,62], # Bread
+		2:[60,2,125,85,87,84,124], # Tankard
+		3:[0,127,62,28,24,60,0], # Anvil
+		4:[8,28,42,93,42,8,0], # Scales
+		5:[28,8,8,20,62,127,62], # Flask
+	}
+	var icon: Array = icons[trade]
+	var z := 0.114
+	var bottom := 0.658 + 0.012*variation
+	var size := 0.173
+	var top := bottom + size
+	_box(x-0.013,top+0.067,lower,0.026,0.024,z+size+0.034-lower,IRON)
+	for t in [0.16,0.82]:
+		_box(x-0.007,top-0.002,z+t*size,0.014,0.073,0.011,IRON)
+	_box(x-0.016,bottom,z,0.032,size,size,WOOD)
+	_quad(Vector3(x+0.016,bottom,z),Vector3(x-0.016,bottom,z),
+		Vector3(x-0.016,top,z),Vector3(x+0.016,top,z),WOOD)
+	for side in [-1,1]:
+		var axis := Vector3(x+side*0.017,bottom+0.009,z+0.009)
+		var leg := Vector3.UP * (size-0.018)
+		var run := Vector3.BACK * (size-0.018)
+		_quad(axis,axis+run,axis+run+leg,axis+leg,BANNERS[(variation+trade)%3].darkened(0.37))
+		# Each uninterrupted run of painted pixels shares one face.
+		for row in 7:
+			var start := -1
+			for col in 8:
+				if (icon[row] & (1<<col)) != 0:
+					if start < 0:
+						start = col
+				elif start >= 0:
+					var a := Vector3(x+side*0.019,top-0.024-(row+1)*0.018,z+0.024+start*0.018)
+					var b := a + Vector3.BACK * 0.018 * (col-start)
+					_quad(a,b,b+Vector3.UP*0.018,a+Vector3.UP*0.018,PALE)
+					start = -1

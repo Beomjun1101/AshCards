@@ -27,3 +27,7 @@
 
 - [모듈식 중세 도시 제작 사례](https://80.lv/articles/vertical-slice-building-a-medieval-city)를 참고해 외벽을 창턱, 아치, 처마, 발코니로 나눴다. 철문은 뒤쪽의 어두운 벽과 앞쪽의 쇠창살 사이에 공간이 있다.
 - 건물은 같은 구조와 폭을 공유하는 집을 묶어 [MultiMesh](https://docs.godotengine.org/en/stable/classes/class_multimesh.html)로 그린다. 포석과 건물, 순찰자에 같은 거리 안개를 적용한 뒤 320×180 화면을 확대한다.
+
+## 잿물강과 세 개의 다리
+
+- [프라하 관광청의 카를교 기록](https://prague.eu/en/objevujte/charles-bridge-karluv-most)을 참고해 석교의 진입부와 석조 아치, 난간의 실루엣을 잡았다. 북쪽은 지붕이 있는 나무 통로로 만들고 남쪽은 낮은 널판과 밧줄을 놓아 안개 속에서도 구분할 수 있게 했다.

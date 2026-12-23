@@ -6,6 +6,7 @@ const EYE_HEIGHT := 0.51
 const MIST := Color("#555e61")
 const Architecture = preload("res://street_architecture.gd")
 const Props = preload("res://city_props.gd")
+const FieldArt = preload("res://field_art.gd")
 const FacadeArt = preload("res://facade_art.gd")
 const CityModels = preload("res://pixel_city_models.gd")
 const GROUND = preload("res://pixel_ground.gdshader")
@@ -25,6 +26,10 @@ var camera := Camera3D.new()
 var models := CityModels.new()
 var buildings := Architecture.new()
 var props := Props.new()
+var field_art := FieldArt.new()
+var magic_positions := PackedVector2Array()
+var eye := EYE_HEIGHT
+var zoom := 0.0
 var street_material := ShaderMaterial.new()
 var ground_material: ShaderMaterial
 var focal := 0.0
@@ -56,30 +61,46 @@ func _ready() -> void:
 	add_child(camera)
 	camera.make_current()
 	var ground := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(world.MAP_SIZE)
-	ground.mesh = plane
-	ground.position = Vector3(plane.size.x * 0.5, 0.0, plane.size.y * 0.5)
+	ground.mesh = world.landscape.ground_mesh(world.MAP_SIZE)
+	add_child(world.landscape)
+	world.landscape.build(world, street_material)
 	ground.material_override = ground_material
 	add_child(ground)
 	add_child(buildings)
 	buildings.build(world, WALL_HEIGHTS, street_material)
 	add_child(props)
 	props.build(world, models, street_material)
+	add_child(field_art)
+	field_art.build(world.field, street_material)
 
 
 func update_view(at: Vector2, angle: float, fov: float, vertical_offset: float, light: float) -> void:
-	focal = WIDTH * 0.5 / tan(deg_to_rad(fov) * 0.5)
-	camera.fov = fov
-	camera.position = Vector3(at.x, EYE_HEIGHT, at.y)
+	# Keep the elevated eye just below the projecting shop signs.
+	var target := EYE_HEIGHT
+	if world.field.active("crouch"):
+		target = 0.30
+	elif world.field.active("high"):
+		target = 0.633
+	var blend := 1.0 - exp(-11.0 * get_process_delta_time())
+	eye = lerpf(eye, target, blend)
+	zoom = lerpf(zoom, 1.0 if world.field.active("zoom") else 0.0, blend)
+	camera.fov = lerpf(fov, 49.0, zoom)
+	focal = WIDTH * 0.5 / tan(deg_to_rad(camera.fov) * 0.5)
+	camera.position = Vector3(at.x, eye, at.y)
 	camera.rotation = Vector3(atan((vertical_offset - 4.67) / focal), -angle, 0)
+	var lights: PackedVector2Array = world.field.magic_lights()
+	if lights != magic_positions:
+		magic_positions = lights
+		street_material.set_shader_parameter("magic_lights", lights)
+		ground_material.set_shader_parameter("magic_lights", lights)
 	var tint: Color = world.light_tint
 	for material in [street_material, ground_material]:
 		material.set_shader_parameter("flame", light)
 		material.set_shader_parameter("light_tint", Vector3(tint.r, tint.g, tint.b))
 		material.set_shader_parameter("clearing", clampf(world.gust_time, 0.0, 1.0))
 	props.sync(world)
-	buildings.entrance.visible = world.enemy_hp <= 0
+	field_art.sync(world.field)
+	buildings.entrance.visible = world.enemy_hp == 0 and world.stage == 2
 	queue_redraw()
 
 

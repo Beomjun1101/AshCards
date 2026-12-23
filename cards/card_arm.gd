@@ -3,7 +3,6 @@ extends Control
 signal slot_pressed(slot: int)
 
 const CardLoadout = preload("res://cards/card_loadout.gd")
-const CardRanks = preload("res://cards/card_ranks.gd")
 const CardData = preload("res://cards/card_data.gd")
 const HAND_ART = preload("res://art/card_hand_pixel.png")
 const SPARK = preload("res://art/pixel_city/fire_spark.png")
@@ -11,12 +10,15 @@ const SPARK = preload("res://art/pixel_city/fire_spark.png")
 const LIFT_TIME := 0.17
 const RETURN_TIME := 0.43
 const END_TIME := 0.67
-const HAND_POSITION := Vector2(355, 183)
+const IDLE_PINCH := Vector2(339, 239)
+const CAST_PINCH := Vector2(363, 196)
 const SLOT_POSITIONS: Array[Vector2] = [
-	Vector2(383, 238), Vector2(400, 233), Vector2(417, 231),
-	Vector2(434, 233), Vector2(451, 238),
+	Vector2(363, 219), Vector2(385, 214), Vector2(407, 212),
+	Vector2(429, 214), Vector2(451, 219),
 ]
-const CARD_SIZE := Vector2(22, 34)
+const CARD_SIZE := Vector2(35, 57)
+const CAST_GROWTH := 0.42
+const GRIP_INSET := Vector2(8, 10)
 const HAND_SIZE := Vector2(102, 94)
 const PINCH_OFFSET := Vector2(16, 27)
 # The sleeve reaches the right edge of the glove texture at y=85 and the
@@ -32,10 +34,24 @@ static var _sleeve_extension := PackedVector2Array([
 	Vector2(50, 95), Vector2(48, 95),
 ])
 
+# Mask follows the thumb's silhouette in the 102 x 94 glove drawing.
+# The index finger stays behind a gripped card while the thumb covers its edge.
+static var _thumb := PackedVector2Array([
+	Vector2(13, 29), Vector2(16, 26), Vector2(21, 26), Vector2(27, 31),
+	Vector2(31, 36), Vector2(33, 41), Vector2(25, 41), Vector2(18, 37),
+	Vector2(15, 34), Vector2(13, 34),
+])
+var _thumb_uv := PackedVector2Array()
 var loadout: CardLoadout
 var selected_slot := 0
 var active_slot := -1
 var age := 0.0
+
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	for point in _thumb:
+		_thumb_uv.append(point / HAND_SIZE)
 
 
 func display(slot: int, casting_slot: int, elapsed: float) -> void:
@@ -73,8 +89,13 @@ func _draw() -> void:
 		var release := clampf((age - LIFT_TIME) / 0.15, 0.0, 1.0)
 		recoil = Vector2(4.5, 3.0) * sin(release * PI) * (1.0 - release)
 
-	if active_slot < 0:
-		_draw_hand(0.0)
+	var pinch := IDLE_PINCH.lerp(CAST_PINCH, lift) + recoil
+	var hand_origin := pinch - PINCH_OFFSET
+	var tint := Color("#909994")
+	if active_slot >= 0:
+		var bounce := loadout.card_at(active_slot).tint.lerp(Color("#d7ccb8"), 0.6)
+		tint = tint.lerp(bounce, lift * 0.78)
+	_draw_hand(hand_origin, tint)
 	for slot in CardLoadout.SLOT_COUNT:
 		var card := loadout.card_at(slot)
 		var position := SLOT_POSITIONS[slot]
@@ -82,32 +103,41 @@ func _draw() -> void:
 			_draw_card(position, card, 1.0, _fan_angle(slot))
 		if active_slot >= 0 or card == null:
 			continue
-		draw_string(ThemeDB.fallback_font, position + Vector2(-2, 24), str(slot + 1),
+		draw_string(ThemeDB.fallback_font, position + Vector2(-2, 41), str(slot + 1),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 8,
 			Color("#b5a280"))
 
 	if active_slot >= 0:
 		var card := loadout.card_at(active_slot)
-		var center := SLOT_POSITIONS[active_slot].lerp(HAND_POSITION, lift) + recoil
-		_draw_card(center, card, 1.0 + 0.42 * lift, lerpf(_fan_angle(active_slot), -0.16, lift))
-		_draw_hand(lift, recoil)
-		_draw_cast_sparks(center + Vector2(2, -1))
+		# The card moves into the grip before the forearm starts its thrust.
+		var grip := smoothstep(0.0, 0.60, lift)
+		var tilt := lerpf(_fan_angle(active_slot), -0.16, lift) - sin(lift * PI) * 0.10
+		var zoom := 1.0 + CAST_GROWTH * lift
+		# Keep the corner planted in the pinch while the face scales and turns.
+		var held := pinch - (CARD_SIZE * 0.5 * zoom - GRIP_INSET).rotated(tilt)
+		var center := SLOT_POSITIONS[active_slot].lerp(held, grip)
+		_draw_card(center, card, zoom, tilt)
+		if grip > 0.0:
+			draw_set_transform(hand_origin)
+			draw_colored_polygon(_thumb, Color(tint, grip), _thumb_uv, HAND_ART)
+			draw_set_transform(Vector2.ZERO)
+		_draw_cast_sparks(center + Vector2(0, -5))
 
 
 func _fan_angle(slot: int) -> float:
 	return (slot - 2) * 0.095
 
 
-func _draw_hand(lift: float, recoil := Vector2.ZERO) -> void:
-	var pinch := Vector2(352, 249).lerp(Vector2(365, 198), lift) + recoil
-	var light_amount := smoothstep(0.05, LIFT_TIME + 0.015, age) * lift
-	var bounce := Color.WHITE
-	if active_slot >= 0:
-		bounce = loadout.card_at(active_slot).tint.lerp(Color.WHITE, 0.47)
-	var tint := Color("#8c98a1").lerp(bounce, light_amount * 0.82)
-	draw_set_transform(pinch - PINCH_OFFSET)
+func _draw_hand(hand_origin: Vector2, tint: Color) -> void:
+	draw_set_transform(hand_origin)
 	draw_colored_polygon(_sleeve_extension, SLEEVE_COLOR * tint)
 	draw_texture_rect(HAND_ART, Rect2(Vector2.ZERO, HAND_SIZE), false, tint)
+	# A deep seam, weathered cuff binding and short broken thread.
+	draw_polyline(PackedVector2Array([Vector2(47,93), Vector2(58,82), Vector2(70,74),
+		Vector2(77,71), Vector2(85,70)]), Color("#201d1e") * tint, 1.6)
+	for i in 6:
+		var stitch := Vector2(48 + i*5, 89 - i*4)
+		draw_line(stitch, stitch + Vector2(1, 1), Color("#84715b") * tint, 1)
 	draw_set_transform(Vector2.ZERO)
 
 
@@ -133,12 +163,12 @@ func _draw_card(center: Vector2, card: CardData, zoom: float, angle: float) -> v
 	var half := CARD_SIZE * 0.5 * zoom
 	draw_set_transform(center, angle)
 	var face := Rect2(-half, half * 2)
-	var raised := clampf((zoom - 1.0) / 0.42, 0.0, 1.0)
-	var shade := Color("#95969d").lerp(Color("#e8ddc8"), raised)
-	draw_rect(face.grow(0.65), Color("#100f13"))
-	draw_rect(face, Color("#393334") * shade)
+	var raised := clampf((zoom - 1.0) / CAST_GROWTH, 0.0, 1.0)
+	var shade := Color("#b8b7ac").lerp(Color("#efe4cf"), raised)
 	if card.face_art != null:
-		draw_texture_rect(card.face_art, face.grow(-0.5), false, shade)
-	var border: Color = CardRanks.INFO[card.rank]["color"]
-	draw_rect(face, border * shade.darkened(0.23), false, 0.65)
+		var shadow := Rect2(face.position + Vector2(1.1, 1.8), face.size)
+		draw_texture_rect(card.face_art, shadow, false, Color(0.06, 0.05, 0.06, 0.64))
+		draw_texture_rect(card.face_art, face, false, shade)
+	else:
+		draw_rect(face, Color("#393334") * shade)
 	draw_set_transform(Vector2.ZERO)

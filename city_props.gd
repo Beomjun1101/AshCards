@@ -7,8 +7,10 @@ const SHADOW := -3.0
 const SHADOW_SIDES := 16
 
 var warden := Node3D.new()
-var body := Node3D.new()
-var limbs: Dictionary = {}
+var body: Node3D
+var limbs: Dictionary
+var _rigs: Array[Dictionary] = []
+var _current := -1
 
 
 func build(world: Node2D, models: RefCounted, material: ShaderMaterial) -> void:
@@ -23,35 +25,82 @@ func build(world: Node2D, models: RefCounted, material: ShaderMaterial) -> void:
 		_place(self, meshes[key], material, Vector3(at.x, 0, at.y))
 
 	add_child(warden)
-	warden.add_child(body)
-	# Keep the contact shadow level when the upper body leans forward to strike.
-	_place(warden, _mesh([], Vector3.ZERO, Vector2(0.13, 0.09)), material, Vector3.ZERO)
+	_build_rig(models.faces_for("warden"), material, Vector2(0.13,0.09))
+	_build_rig(models.faces_for("bridge_guard"), material, Vector2(0.16,0.12))
+	_build_rig(models.faces_for("bell_keeper"), material, Vector2(0.214,0.158))
+	sync(world)
+
+
+func _build_rig(faces: Array, material: ShaderMaterial, footprint: Vector2) -> void:
+	var actor := Node3D.new()
+	var torso := Node3D.new()
+	var joints := {}
+	actor.visible = false
+	warden.add_child(actor)
+	actor.add_child(torso)
+	# Keep the shadow level even when the body leans forward to strike.
+	_place(actor, _mesh([], Vector3.ZERO, footprint), material, Vector3.ZERO)
 	var groups := {}
-	for face in models.faces_for("warden"):
+	for face in faces:
 		if not groups.has(face.joint):
 			groups[face.joint] = []
 		groups[face.joint].append(face)
 	for joint in groups:
 		var pivot: Vector3 = groups[joint][0].pivot
-		var part := _place(body, _mesh(groups[joint], pivot), material, pivot)
+		var part := _place(torso, _mesh(groups[joint], pivot), material, pivot)
 		if joint != "":
-			limbs[joint] = part
-	sync(world)
+			joints[joint] = part
+	if joints.has("halberd"):
+		# Preserve the weapon's grip while the shoulder and wrist turn independently.
+		joints.halberd.reparent(joints.left_arm)
+	_rigs.append({"actor": actor, "body": torso, "limbs": joints})
 
 
 func sync(world: Node2D) -> void:
 	warden.visible = world.enemy_hp > 0
 	if not warden.visible:
 		return
+	var stage: int = world.stage
+	if stage != _current:
+		if _current >= 0:
+			_rigs[_current].actor.visible = false
+		_current = stage
+		_rigs[stage].actor.visible = true
+		body = _rigs[stage].body
+		limbs = _rigs[stage].limbs
 	var at: Vector2 = world.render_enemy
 	warden.position = Vector3(at.x, 0, at.y)
 	warden.rotation.y = -world.render_enemy_heading
-	body.rotation.x = -0.17 * sin(clampf(world.enemy_windup / world.WINDUP_TIME, 0.0, 1.0) * PI)
 	var stride: float = world.render_stride
 	limbs.left_leg.rotation.x = stride
-	limbs.right_arm.rotation.x = stride
 	limbs.right_leg.rotation.x = -stride
-	limbs.left_arm.rotation.x = -stride
+	var progress := 1.0 - clampf(world.enemy_windup / world.WINDUP_TIME, 0.0, 1.0)
+	var lift := sin(progress * PI)
+	var strike := smoothstep(0.62, 0.96, progress) if world.enemy_windup > 0.0 else smoothstep(1.22, 1.5, world.enemy_recovery)
+	match stage:
+		0:
+			body.rotation.x = -0.17 * lift
+			limbs.right_arm.rotation.x = stride
+			limbs.left_arm.rotation.x = -stride
+		1:
+			# Draw the blade up, brace the shield, then drive the spear forward.
+			body.rotation.x = 0.056 * lift - 0.14 * strike
+			limbs.right_arm.rotation.x = stride * 0.24 + lift * 0.32
+			limbs.left_arm.rotation.x = -stride * 0.32 - 0.23 * lift + 0.51 * strike
+			limbs.halberd.rotation.x = -0.25 + lift * 0.54 - strike * 1.38
+		2:
+			# The keeper heaves both sleeves. Its torn mantle and loose bells
+			# swing from their own pivots, lagging behind the shoulders.
+			var time: float = world.field.elapsed
+			var sway := sin(time * 2.4)
+			body.rotation.x = -0.09 * strike
+			limbs.right_arm.rotation.x = 0.16 + stride * 0.48 + lift * 1.25 + strike * 0.49
+			limbs.left_arm.rotation.x = 0.16 - stride * 0.48 + lift * 1.25 + strike * 0.49
+			limbs.cape.rotation.x = -0.075 - absf(stride) * 0.27 + sway * 0.038
+			limbs.cape.rotation.z = 0.037 * sin(time * 2.7)
+			limbs.bell_center.rotation.x = 0.12 * sway + 0.55 * strike
+			limbs.bell_left.rotation.z = 0.17 * sin(time * 3.8) - lift * 0.45
+			limbs.bell_right.rotation.z = 0.17 * cos(time * 3.6) + lift * 0.45
 
 
 func _place(parent: Node3D, geometry: ArrayMesh, material: ShaderMaterial, at: Vector3) -> MeshInstance3D:

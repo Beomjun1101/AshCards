@@ -1,23 +1,23 @@
 extends RefCounted
 
 const CardData = preload("res://cards/card_data.gd")
-const FireLightCard = preload("res://cards/fire_light_card.gd")
-const KindledLight = preload("res://cards/kindled_light.tres")
+const Explore = preload("res://cards/exploration_book.gd")
+const Battle = preload("res://cards/combat_book.gd")
+const Advanced = preload("res://cards/advanced_book.gd")
 const CardFace = preload("res://cards/common_face.gd")
 
-# The prototype shares ten playable effects. Keep the more detailed design
-# concepts in design/card-catalog.md separate from the in-game descriptions.
-const EFFECTS := {
-	"fire": ["조명 / 화염구", Color("#ee9349")],
-	"frost": ["냉광 / 둔화", Color("#98c4d1")],
-	"echo": ["적 위치 감지 / 기절", Color("#b79abe")],
-	"veil": ["은신 / 추적 끊기", Color("#9997b6")],
-	"dash": ["가속 / 가속", Color("#89b494")],
-	"gust": ["안개 걷기 / 밀어내기", Color("#83b6ac")],
-	"guard": ["방어막 / 방어막", Color("#c9a46b")],
-	"heal": ["체력 회복 / 체력 회복", Color("#cf7375")],
-	"sight": ["시야 확장 / 추가 피해", Color("#dcbd88")],
-	"spark": ["섬광 / 즉시 타격", Color("#e2cb80")],
+# Pigments only. Both abilities are indexed by the individual catalog ID.
+const PALETTE := {
+	"fire": Color("#ee9349"),
+	"frost": Color("#98c4d1"),
+	"echo": Color("#b79abe"),
+	"veil": Color("#9997b6"),
+	"dash": Color("#89b494"),
+	"gust": Color("#83b6ac"),
+	"guard": Color("#c9a46b"),
+	"heal": Color("#cf7375"),
+	"sight": Color("#dcbd88"),
+	"spark": Color("#e2cb80"),
 }
 
 # Index 0 is unused. The remaining indices are stable common card IDs.
@@ -246,33 +246,45 @@ const COMMON := [
 ]
 const COMMON_COUNT := 200
 
+const COUNT := 330
+const STARTS := [1, 201, 276, 306, 321, COUNT + 1]
+
 var _cache: Dictionary = {}
 
 
 func by_id(id: int) -> CardData:
-	if id < 1 or id > COMMON_COUNT:
+	if id < 1 or id > COUNT:
 		return null
 	if _cache.has(id):
 		return _cache[id]
-	var key: String = COMMON[id][1]
-	var card: CardData
-	if id == 1:
-		card = KindledLight.duplicate()
-	else:
-		card = FireLightCard.new() if key == "fire" else CardData.new()
-		card.catalog_id = id
-		card.title = COMMON[id][0]
-		card.effect = key
-		card.description = EFFECTS[key][0]
-		card.tint = EFFECTS[key][1]
-		card.face_art = CardFace.make(id, key, card.tint)
+	var entry: Array = COMMON[id] if id <= COMMON_COUNT else Advanced.PLANS[id]
+	var card := CardData.new()
+	card.catalog_id = id
+	card.title = entry[0]
+	var key: String = entry[1]
+	for rank in 5:
+		if id < STARTS[rank + 1]:
+			card.rank = rank
+			break
+	card.power = 2 + card.rank
+	card.explore = Explore.PLANS[id] if id <= COMMON_COUNT else entry[2]
+	card.battle = Battle.PLANS[id] if id <= COMMON_COUNT else entry[3]
+	card.description = "%s / %s" % [card.explore[0], card.battle[0]]
+	card.tint = PALETTE[key]
+	card.face_art = CardFace.make(id, key, card.tint)
 	_cache[id] = card
 	return card
 
 
 func draw_common(excluded: Array = []) -> CardData:
+	return draw_rank(0, excluded)
+
+
+func draw_rank(rank: int, excluded: Array = []) -> CardData:
+	if rank < 0 or rank >= 5:
+		return null
 	var candidates: Array[int] = []
-	for id in range(1, COMMON_COUNT + 1):
+	for id in range(STARTS[rank], STARTS[rank + 1]):
 		if not excluded.has(id):
 			candidates.append(id)
 	if candidates.is_empty():
