@@ -105,7 +105,10 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseMotion:
+		var dragging: bool = OS.has_feature("web") and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not dragging:
+			return
 		angle = wrapf(angle + event.relative.x * 0.0032, -PI, PI)
 		pitch = clampf(pitch - event.relative.y * 0.16, -21.0, 21.0)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -167,6 +170,9 @@ func _process(delta: float) -> void:
 
 
 func _move_player(delta: float) -> void:
+	if OS.has_feature("web"):
+		var turn := float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
+		angle = wrapf(angle + turn * delta * 2.35, -PI, PI)
 	var y := float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))
 	var x := float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT))
 	var direction := Vector2(x, y).normalized().rotated(angle)
@@ -522,13 +528,14 @@ func _build_hud() -> void:
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(crosshair)
 	var controls := Label.new()
+	controls.add_theme_font_override("font", HUD_FONT)
 	controls.position = Vector2(263, 10)
 	controls.add_theme_font_size_override("font_size", 11)
 	controls.add_theme_color_override("font_shadow_color", Color("#242328"))
 	controls.add_theme_constant_override("shadow_offset_y", 1)
-	controls.text = "WASD 이동   Shift 질주   1 카드   Esc 커서"
+	controls.text = "WASD 이동  Shift 질주  1 카드  Esc 커서"
 	if OS.has_feature("web"):
-		controls.text += "\n화면 클릭으로 시점 조작"
+		controls.text += "\n시점   클릭 후 마우스 · 드래그 · Q/E"
 	layer.add_child(controls)
 
 

@@ -43,12 +43,15 @@ jobs:
             if grep -q 'ERROR:' "$log"; then exit 1; fi
           done
           mkdir -p build/web
-          godot --headless --export-release Web build/web/index.html
-          for ext in html js wasm pck; do test -s "build/web/index.$ext"; done
+          # Give each release unique filenames to prevent stale browser caches.
+          base="build/web/game-${GITHUB_SHA:0:12}"
+          godot --headless --export-release Web "$base.html"
+          for ext in html js wasm pck; do test -s "$base.$ext"; done
+          mv "$base.html" build/web/index.html
           # Launch the exported pack outside the source directory so missing
           # dependencies cannot be resolved using files from the checkout.
           log="$RUNNER_TEMP/web-pack.log"
-          (cd "$RUNNER_TEMP" && godot --headless --main-pack "$GITHUB_WORKSPACE/build/web/index.pck" --quit-after 5) 2>&1 | tee "$log"
+          (cd "$RUNNER_TEMP" && godot --headless --main-pack "$GITHUB_WORKSPACE/$base.pck" --quit-after 5) 2>&1 | tee "$log"
           if grep -q 'ERROR:' "$log"; then exit 1; fi
           cp art/fonts/Galmuri-OFL.txt build/web/
           curl --retry 3 -fsSL https://raw.githubusercontent.com/godotengine/godot/4.6.1-stable/LICENSE.txt -o build/web/Godot-license.txt
