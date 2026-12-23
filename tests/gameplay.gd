@@ -1,83 +1,98 @@
 extends SceneTree
 
+
 func _initialize() -> void:
 	call_deferred("_run")
+
 
 func _key(code: Key, pressed: bool) -> void:
 	var event := InputEventKey.new()
 	event.physical_keycode = code
 	event.pressed = pressed
 	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+# Advance fixed steps without waiting for rendered frames or wall-clock time.
+func _advance(city: Node, ticks: int) -> void:
+	for i in ticks:
+		city._physics_process(1.0 / 60.0)
+
 
 func _run() -> void:
 	var scene_path: String = ProjectSettings.get_setting("application/run/main_scene")
 	var city = load(scene_path).instantiate()
 	root.add_child(city)
+	city.set_physics_process(false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	await physics_frame
-	assert(city is Node2D and city.find_children("*", "Node3D", true, false).is_empty())
+	assert(city.street.camera is Camera3D and city.street.camera.current)
+	assert(city.street.get_parent().size == Vector2i(320, 180))
 	for label in city.status.get_parent().get_children():
 		if label is Label:
 			assert(label.get_rect().end.x <= 469.0)
 			assert(label.get_theme_font("font").has_char("이".unicode_at(0)))
-	assert(city.loadout.card_at(0).title == "타오르는 빛")
-	assert(city.street.get_parent().size == Vector2i(320, 180))
-	assert(city.street.WALL_HEIGHTS[0] > city.street.EYE_HEIGHT * 4.0)
+	var starter = city.loadout.card_at(0)
+	assert(starter.rank == 0 and starter.catalog_id >= 1 and starter.catalog_id <= 200)
+	for slot in range(1, 5):
+		assert(city.loadout.card_at(slot) == null)
+	assert(city.lamp_positions.size() == 3)
 	assert(city._blocked(Vector2(10.12, 22.83), 0.11))
-	assert(not city.street.models.faces_for("lamp").is_empty())
-	assert(not city.street.models.faces_for("warden").is_empty())
 	var hit: Vector4 = city.trace(city.player, Vector2.LEFT)
 	assert(hit.z > 0 and hit.x >= 0.919 and hit.x < 1.23)
-	assert(city._slide(Vector2(10.16 - (hit.x - 0.92), 24.65), Vector2(-0.08, 0), 0.11).x >= 10.15 - (hit.x - 0.92))
+	var beside := Vector2(city.player.x - hit.x + 0.16, city.player.y)
+	assert(city._slide(beside, Vector2(-0.08, 0), 0.11).x == beside.x)
 	assert(city._has_path(Vector2(4.5, 22.5), Vector2(11.5, 22.5)))
 
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_key(KEY_W, true)
-	for i in range(20):
-		await physics_frame
+	_advance(city, 20)
 	assert(city.velocity.length() > 1.27 and city.velocity.length() < 1.29)
 	var walking := city.velocity.length() as float
 	var y := city.player.y as float
 	_key(KEY_SHIFT, true)
-	for i in range(20):
-		await physics_frame
+	_advance(city, 20)
 	assert(city.velocity.length() > walking + 0.89 and city.fov > 83 and city.player.y < y - 0.55)
 	_key(KEY_SHIFT, false)
 	_key(KEY_W, false)
-	for i in range(20):
-		await physics_frame
+	_advance(city, 20)
 
+	# Pin one card only for reproducible checks of the light and projectile.
+	var fire = city.library.by_id(1)
+	assert(city.loadout.equip(0, fire))
 	city.player = city.START
-	city.enemy = Vector2(11.0, 20.22)
-	city.enemy_windup = 0.0
-	city.enemy_recovery = 0.0
-	city.enemy_heading = -2.42
-	city.patrol_pause = 1.0
-	city.angle = -0.10
 	city._request_cast(0)
-	for i in range(19):
-		await physics_frame
-	await process_frame
-	assert(city.light_time > 7.0 and not city.in_combat and city.active_cast_slot == 0)
-	for i in range(49):
-		await physics_frame
-	assert(city.active_cast_slot == -1)
+	assert(city.cooldowns[0] == 5.0)
+	_advance(city, 11)
+	assert(city.light_time == 1.0 and not city.in_combat)
+	_advance(city, 61)
+	assert(city.active_cast_slot == -1 and city.light_time == 0.0)
+	city._request_cast(0)
+	assert(city.active_cast_slot == -1 and city.cooldowns[0] > 3.7)
+	city._tick_timers(4.0)
+	assert(city.cooldowns[0] == 0.0)
 	city.player = Vector2(11.0, 21.8)
-	city.enemy = Vector2(11.0, 20.22)
-	city.enemy_recovery = 0.0
-	city.enemy_windup = 0.0
-	city.player_hp = city.PLAYER_MAX_HP
-	for i in range(4):
-		await physics_frame
+	_advance(city, 2)
 	assert(city.in_combat)
 	for hp in [4, 2, 0]:
 		city._request_cast(0)
-		for i in range(13):
-			await physics_frame
-		assert(city.shot_duration > 0.0)
-		assert(city.enemy_hp == hp + 2)
-		for i in range(40):
-			await physics_frame
-		assert(city.enemy_hp == hp)
-	assert(not city.in_combat and city.loadout.card_at(0) != null)
-	print("PASS: hybrid 320x180 view, wall distance and collision, side route, sprint, card light and three combat casts")
+		_advance(city, 13)
+		assert(city.shot_duration > 0.0 and city.enemy_hp == hp + 2)
+		assert(city.visible_sprites()[0].tint == fire.tint)
+		_advance(city, 30)
+		assert(city.enemy_hp == hp and city.loadout.card_at(0) == fire)
+		if hp > 0:
+			city._tick_timers(5.0)
+	assert(not city.in_combat and city.enemy_hp == 0 and not city.won)
+	assert(city.loadout.card_at(1) != null and city.loadout.card_at(1) != fire)
+	city._request_cast(1)
+	assert(city.active_cast_slot == 1 and city.cooldowns[0] > 0.0 and city.cooldowns[1] == 5.0)
+	_advance(city, 45)
+	assert(not city._blocked(city.EXIT, 0.11))
+	city.player = city.EXIT
+	_advance(city, 1)
+	assert(city.won)
+	city._tick_timers(5.0)
+	city._request_cast(0)
+	assert(city.active_cast_slot == -1)
+	print("PASS: GPU camera, movement, random common, light, cooldowns, combat, reward, extraction")
 	quit()

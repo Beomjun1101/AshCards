@@ -11,7 +11,7 @@ const SPARK = preload("res://art/pixel_city/fire_spark.png")
 const LIFT_TIME := 0.17
 const RETURN_TIME := 0.43
 const END_TIME := 0.67
-const HAND_POSITION := Vector2(350, 178)
+const HAND_POSITION := Vector2(355, 183)
 const SLOT_POSITIONS: Array[Vector2] = [
 	Vector2(383, 238), Vector2(400, 233), Vector2(417, 231),
 	Vector2(434, 233), Vector2(451, 238),
@@ -19,6 +19,18 @@ const SLOT_POSITIONS: Array[Vector2] = [
 const CARD_SIZE := Vector2(22, 34)
 const HAND_SIZE := Vector2(102, 94)
 const PINCH_OFFSET := Vector2(16, 27)
+# The sleeve reaches the right edge of the glove texture at y=85 and the
+# bottom at x=48. Continue both stepped edges beyond the highest cast pose.
+const SLEEVE_COLOR := Color("#2e2e41")
+static var _sleeve_extension := PackedVector2Array([
+	Vector2(48, 93), Vector2(56, 85), Vector2(104, 85),
+	Vector2(104, 87), Vector2(107, 87), Vector2(107, 89), Vector2(109, 89),
+	Vector2(109, 91), Vector2(112, 91), Vector2(112, 93), Vector2(114, 93),
+	Vector2(114, 95), Vector2(117, 95), Vector2(117, 97), Vector2(119, 97),
+	Vector2(119, 99), Vector2(122, 99), Vector2(122, 102), Vector2(54, 102),
+	Vector2(54, 99), Vector2(52, 99), Vector2(52, 97), Vector2(50, 97),
+	Vector2(50, 95), Vector2(48, 95),
+])
 
 var loadout: CardLoadout
 var selected_slot := 0
@@ -68,9 +80,11 @@ func _draw() -> void:
 		var position := SLOT_POSITIONS[slot]
 		if card != null and slot != active_slot:
 			_draw_card(position, card, 1.0, _fan_angle(slot))
+		if active_slot >= 0 or card == null:
+			continue
 		draw_string(ThemeDB.fallback_font, position + Vector2(-2, 24), str(slot + 1),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 8,
-			Color("#e1c8a4") if card != null else Color("#7a727c"))
+			Color("#b5a280"))
 
 	if active_slot >= 0:
 		var card := loadout.card_at(active_slot)
@@ -87,8 +101,14 @@ func _fan_angle(slot: int) -> float:
 func _draw_hand(lift: float, recoil := Vector2.ZERO) -> void:
 	var pinch := Vector2(352, 249).lerp(Vector2(365, 198), lift) + recoil
 	var light_amount := smoothstep(0.05, LIFT_TIME + 0.015, age) * lift
-	var tint := Color("#aeb8c4").lerp(Color("#f6d5bc"), light_amount)
-	draw_texture_rect(HAND_ART, Rect2(pinch - PINCH_OFFSET, HAND_SIZE), false, tint)
+	var bounce := Color.WHITE
+	if active_slot >= 0:
+		bounce = loadout.card_at(active_slot).tint.lerp(Color.WHITE, 0.47)
+	var tint := Color("#8c98a1").lerp(bounce, light_amount * 0.82)
+	draw_set_transform(pinch - PINCH_OFFSET)
+	draw_colored_polygon(_sleeve_extension, SLEEVE_COLOR * tint)
+	draw_texture_rect(HAND_ART, Rect2(Vector2.ZERO, HAND_SIZE), false, tint)
+	draw_set_transform(Vector2.ZERO)
 
 
 func _draw_cast_sparks(center: Vector2) -> void:
@@ -97,24 +117,28 @@ func _draw_cast_sparks(center: Vector2) -> void:
 	var flare := kindle * falloff
 	if flare <= 0.0:
 		return
-	var size := 8.0 + flare * 10.0
+	var aura := loadout.card_at(active_slot).tint
+	var size := 7.0 + flare * 8.0
 	draw_texture_rect(SPARK, Rect2(center - Vector2.ONE * size * 0.5, Vector2.ONE * size),
-		false, Color(1.0, 0.79, 0.50, flare * 0.82))
+		false, Color(aura, flare * 0.68))
 	for i in 5:
 		var direction := Vector2.from_angle(-PI * 0.96 + float(i) * 0.43)
 		var travel := maxf(age - LIFT_TIME * 0.7, 0.0) * (49.0 + i * 11.0)
 		var offset := direction * travel
 		draw_rect(Rect2((center + offset).round(), Vector2.ONE * (2.0 if i % 2 == 0 else 1.0)),
-			Color(1.0, 0.64 + i * 0.032, 0.38, flare))
+			Color(aura.lerp(Color.WHITE, i * 0.09), flare))
 
 
 func _draw_card(center: Vector2, card: CardData, zoom: float, angle: float) -> void:
 	var half := CARD_SIZE * 0.5 * zoom
 	draw_set_transform(center, angle)
 	var face := Rect2(-half, half * 2)
-	draw_rect(face, Color("#282530"))
+	var raised := clampf((zoom - 1.0) / 0.42, 0.0, 1.0)
+	var shade := Color("#95969d").lerp(Color("#e8ddc8"), raised)
+	draw_rect(face.grow(0.65), Color("#100f13"))
+	draw_rect(face, Color("#393334") * shade)
 	if card.face_art != null:
-		draw_texture_rect(card.face_art, face.grow(-1), false)
+		draw_texture_rect(card.face_art, face.grow(-0.5), false, shade)
 	var border: Color = CardRanks.INFO[card.rank]["color"]
-	draw_rect(face, border, false, 1.0)
+	draw_rect(face, border * shade.darkened(0.23), false, 0.65)
 	draw_set_transform(Vector2.ZERO)

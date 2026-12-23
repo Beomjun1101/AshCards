@@ -1,6 +1,8 @@
 # 잿빛 도시 · AshCards
 
-잿빛 안개에 잠긴 도시를 탐험하는 1인칭 픽셀 RPG입니다. 한 번 쓴 카드는 계속 사용할 수 있습니다. 현재 플레이 가능한 카드 **타오르는 빛**은 탐험 중에는 주변을 밝히고 전투 중에는 적에게 화염구를 발사합니다.
+잿빛 안개에 잠긴 도시를 탐험하는 1인칭 픽셀 RPG입니다. 한 번 쓴 카드는 계속 사용할 수 있습니다. 새 게임마다 커먼 200종 중 한 장을 무작위로 받습니다. 현재 200장은 10개 능력 계열을 공유합니다. 각 슬롯의 재사용 대기시간은 5초입니다. **타오르는 빛**은 탐험 중에는 주변을 1초간 밝히고 전투 중에는 적에게 화염구를 발사합니다.
+
+첫 지구에서는 북쪽 골목의 그림자를 쓰러뜨리세요. 재사용을 기다리는 동안 거리를 벌리면 공격을 피할 수 있습니다. 처치하면 다른 커먼 카드가 2번 슬롯에 들어옵니다. 화면에 표시된 방향과 거리를 따라 북쪽의 빛나는 고리에 도착하면 탈출에 성공합니다.
 
 ## [브라우저에서 플레이](https://beomjun1101.github.io/AshCards/)
 
@@ -29,10 +31,11 @@ Godot 4.6.1에서 `project.godot`을 열고 리소스 가져오기가 끝나면 
 ```sh
 godot --headless --editor --import
 godot --headless --fixed-fps 60 --quit-after 30 --script res://tests/architecture.gd
+godot --headless --quit-after 30 --script res://tests/deck.gd
 godot --headless --fixed-fps 60 --quit-after 500 --script res://tests/gameplay.gd
 ```
 
-두 테스트가 각각 `PASS`를 출력하는지 확인합니다. 프레임 성능은 그래픽 창이 필요한 별도 테스트로 측정합니다.
+세 테스트가 각각 `PASS`를 출력하는지 확인합니다. 프레임 성능은 그래픽 창이 필요한 별도 테스트로 측정합니다.
 
 ```sh
 godot --disable-vsync --script res://tests/frame_bench.gd

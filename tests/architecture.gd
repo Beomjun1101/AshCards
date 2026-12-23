@@ -21,14 +21,22 @@ func _run() -> void:
 				var hit: Vector4 = city.trace(pos, -d)
 				assert(hit.z == city._cell(t))
 				assert(hit.x >= 0.4999 and hit.x <= 0.7901)
-				assert(is_equal_approx(city.upper_hit.x, 0.5))
 				assert(city._blocked(pos-d*(hit.x+0.01), 0.001))
 				assert(not city._blocked(pos-d*(hit.x-0.01), 0.001))
-				if hit.x > 0.62:
-					city.trace(pos-d*0.56, d)
-					assert(is_equal_approx(city.overhang_end, 0.06))
 				styles[hit.z] = true
 				walls += 1
 	assert(styles.size() >= 11)
-	print("PASS: ", walls, " walls, ", styles.size(), " elevations; collision, setbacks, ceiling exit")
+	var buildings = city.street.buildings
+	assert(buildings.face_count == walls)
+	var instances := 0
+	for section in buildings.sections:
+		instances += section.multimesh.instance_count
+		var bounds: AABB = section.multimesh.mesh.get_aabb()
+		assert(bounds.size.z > 0.6 and bounds.size.y > 1.8)
+	assert(instances == walls)
+	assert(not buildings.entrance.visible)
+	city.enemy_hp = 0
+	city._update_screen()
+	assert(buildings.entrance.visible and not city.street.props.warden.visible)
+	print("PASS: ", walls, " walls, ", styles.size(), " elevations with 3D relief, collision, setbacks and exit")
 	quit()

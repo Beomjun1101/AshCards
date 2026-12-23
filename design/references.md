@@ -22,3 +22,8 @@
 
 - 바닥은 가까운 픽셀을 유지하고, 멀리 있는 포석은 밉맵과 거리색으로 묶어 화면이 움직일 때 고운 무늬가 깜박이는 현상을 줄였다. 카메라와 적은 물리 위치 사이를 보간하고, 걷는 동안의 흔들림은 별도로 부드럽게 줄인다. [Godot 보간 설명](https://docs.godotengine.org/en/stable/tutorials/physics/interpolation/physics_interpolation_introduction.html)
 - **Wizordum**의 1인칭 주문에서 발사와 충돌을 따로 읽을 수 있는 구성에 주목했다. 타오르는 빛은 카드 앞면의 불씨, 앞으로 날아가는 화염구, 적에 닿는 순간의 불티로 이어진다. 탐험에서 같은 카드는 불씨가 주변 조명으로 퍼진다. [Wizordum 공식 게임 화면](https://store.steampowered.com/app/1715590/Wizordum/)
+
+## 첫 지구의 입체 건축
+
+- [모듈식 중세 도시 제작 사례](https://80.lv/articles/vertical-slice-building-a-medieval-city)를 참고해 외벽을 창턱, 아치, 처마, 발코니로 나눴다. 철문은 뒤쪽의 어두운 벽과 앞쪽의 쇠창살 사이에 공간이 있다.
+- 건물은 같은 구조와 폭을 공유하는 집을 묶어 [MultiMesh](https://docs.godotengine.org/en/stable/classes/class_multimesh.html)로 그린다. 포석과 건물, 순찰자에 같은 거리 안개를 적용한 뒤 320×180 화면을 확대한다.
