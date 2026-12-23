@@ -16,9 +16,13 @@ const SHADOWS := [
 
 const ELITE_KIND := [-1,1,4,0,5,2]
 const ELITE_SCALE := [1.0,1.16,1.10,1.16,1.18,1.12]
-const ELITE_CREST := [0.0,0.79,0.84,0.88,0.94,1.12]
+const ELITE_CREST := [0.0,0.91,0.88,0.91,0.97,1.16]
 var _models: RefCounted
 var _rulers := {}
+var _creatures := {}
+var _halos := {}
+const CREATURE_SHADOW := [Vector2.ZERO,Vector2(0.245,0.189),Vector2(0.139,0.083),
+	Vector2(0.139,0.242),Vector2(0.233,0.238),Vector2(0.177,0.129)]
 var warden := Node3D.new()
 var _templates: Array[Dictionary] = []
 var _slots: Array[Dictionary] = []
@@ -67,14 +71,24 @@ func _elite_template(style: int) -> Dictionary:
 	return _rulers[style]
 
 
-func _build_rig(parent: Node3D, kind: int, style: int) -> Dictionary:
+func _creature_template(species: int) -> Dictionary:
+	if not _creatures.has(species):
+		_creatures[species] = _template(_models.creature_faces(species),CREATURE_SHADOW[species])
+	return _creatures[species]
+
+
+func _build_rig(parent: Node3D, kind: int, style: int, species := 0) -> Dictionary:
 	var model := _templates[kind] if style==0 else _elite_template(style)
+	if species>0:
+		model = _creature_template(species)
 	var actor := Node3D.new()
 	var torso := Node3D.new()
 	var joints := {}
 	parent.add_child(actor)
 	actor.add_child(torso)
 	actor.scale = Vector3.ONE*ELITE_SCALE[style]
+	if species in [1,3]:
+		torso.scale.y = 1.17
 	# Keep the shadow level even when the body leans forward to strike.
 	_place(actor, model.shadow, _material, Vector3.ZERO)
 	for joint in model.parts:
@@ -112,13 +126,16 @@ func sync(world: Node2D) -> void:
 		var member: Dictionary = members[i]
 		var style: int = member.get("elite",0)
 		var kind: int = member.kind if style==0 else KINDS.size()+style
-		if style>0:
+		var species: int = member.get("species",0)
+		if species>0:
+			kind = KINDS.size()+ELITE_KIND.size()+species
+		elif style>0:
 			member.crest = ELITE_CREST[style]
 		if kind != slot.kind:
 			if slot.kind >= 0:
 				slot.variants[slot.kind].actor.visible = false
 			if not slot.variants.has(kind):
-				slot.variants[kind] = _build_rig(host,member.kind,style)
+				slot.variants[kind] = _build_rig(host,member.kind,style,species)
 			slot.kind = kind
 			slot.variants[kind].actor.visible = true
 			slot.variants[kind].progress = 0.0
@@ -148,6 +165,11 @@ func _pose(rig: Dictionary, member: Dictionary, time: float, index: int) -> void
 	var stagger := clampf(member.stun*5.0,0.0,1.0)
 	var recoil := smoothstep(0.0,0.15,member.flash)
 	var beat := time+index*0.57
+	if member.get("species",0)>0:
+		_creature_pose(limbs,body,member,beat,progress,lift,strike,recoil,stagger)
+		return
+	if member.get("ascended",false) or rig.has("halo"):
+		_ascended_pose(rig,member,beat)
 	limbs.left_leg.rotation.x = stride
 	limbs.right_leg.rotation.x = -stride
 	body.rotation = Vector3.ZERO
@@ -335,3 +357,88 @@ func _mesh(faces: Array, pivot: Vector3, shadow := Vector2.ZERO, dim := false) -
 	var geometry := ArrayMesh.new()
 	geometry.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
 	return geometry
+
+
+func _ascended_pose(rig: Dictionary, member: Dictionary, beat: float) -> void:
+	var style: int = member.elite
+	if not rig.has("halo"):
+		if not _halos.has(style):
+			_halos[style] = _mesh(_models.ascended_faces(style),Vector3.ZERO)
+		var height := 0.49 if style in [0,5] else 0.416
+		rig.halo = _place(rig.body,_halos[style],_material,Vector3(0,height,0.224))
+		rig.raised = beat
+	var halo: Node3D = rig.halo
+	halo.visible = member.get("ascended",false)
+	if not halo.visible:
+		rig.raised = beat
+		return
+	var pulse := sin(beat*(7.3 if style==4 else 3.5))
+	var emerge := smoothstep(0.0,0.37,beat-rig.raised)
+	halo.scale = Vector3.ONE*(0.19+0.81*emerge)*(1.0+0.06*pulse)
+	if style in [0,5]:
+		halo.rotation.z = -beat*0.63
+	else:
+		halo.rotation.x = 0.09*pulse
+		halo.rotation.z = 0.053*cos(beat*3.1)
+
+
+func _creature_pose(limbs: Dictionary, body: Node3D, m: Dictionary, beat: float, progress: float,
+		lift: float, strike: float, recoil: float, stagger: float) -> void:
+	var stride: float = m.stride
+	var sway := sin(beat*3.2)
+	body.position = Vector3.ZERO
+	body.rotation = Vector3(0.125*recoil-0.13*stagger,0.0,-0.08*recoil)
+	match m.species:
+		1:
+			body.position.y = 0.008*sway+0.024*lift
+			limbs.legs_a.rotation.z = stride*0.26
+			limbs.legs_b.rotation.z = -stride*0.26
+			limbs.legs_a.rotation.y = -stride*0.31
+			limbs.legs_b.rotation.y = stride*0.31
+			var pinch := 0.09+0.054*sway-0.27*lift+0.41*strike
+			limbs.left.rotation.y = -pinch
+			limbs.right.rotation.y = pinch
+			limbs.left.rotation.x = 0.29+0.49*lift+0.046*sway
+			limbs.right.rotation.x = 0.29+0.49*lift-0.046*sway
+		2:
+			body.position.y = 0.034*sway
+			body.rotation.y = 0.19*sway*(1.0-progress)
+			limbs.eye.scale = Vector3.ONE*(1.0+0.49*lift-0.13*strike)
+			limbs.ring.rotation.z = beat*0.51+progress*PI/2
+			limbs.ring.scale = Vector3.ONE*(1.0-0.32*lift+0.09*strike)
+			limbs.left.rotation.z = -0.14+0.33*sway-0.82*lift
+			limbs.right.rotation.z = 0.14-0.33*sway+0.82*lift
+		3,4:
+			var motion := stride*(1.13 if m.species==3 else 0.63)
+			limbs.frontL.rotation.x = motion
+			limbs.frontR.rotation.x = -motion
+			limbs.backL.rotation.x = -motion
+			limbs.backR.rotation.x = motion
+			if m.species==3:
+				body.position.y = -0.042*lift+0.106*strike+0.021*absf(stride)
+				body.rotation.x += -0.18*lift+0.077*strike
+				limbs.tail.rotation.y = 0.22*sin(beat*7.8)
+				limbs.tail.rotation.x = -0.29*lift
+				limbs.jaw.rotation.x = 0.05*sway+0.14*lift-0.22*strike
+				limbs.frontL.rotation.x += 1.21*strike
+				limbs.frontR.rotation.x += 1.21*strike
+				limbs.backL.rotation.x -= 0.83*strike
+				limbs.backR.rotation.x -= 0.83*strike
+			else:
+				body.rotation.z += 0.088*stride
+				limbs.head.rotation.x = 0.09*sway+0.61*lift+0.41*strike
+				limbs.head.position.z = -0.168+0.066*lift-0.034*strike
+		5:
+			var flap := sin(beat*6.1)
+			body.position.y = 0.106+0.119*lift-0.027*strike+0.028*flap
+			body.rotation.x += 0.082*lift-0.36*strike
+			limbs.left_wing.rotation.y = 0.24+flap*0.42-0.71*strike
+			limbs.right_wing.rotation.y = -limbs.left_wing.rotation.y
+			limbs.left_wing.rotation.z = -0.13-0.33*lift
+			limbs.right_wing.rotation.z = -limbs.left_wing.rotation.z
+			limbs.left_leg.rotation.x = 0.17*stride-0.41*strike
+			limbs.right_leg.rotation.x = -0.17*stride-0.41*strike
+			limbs.left.rotation.x = 0.29*lift+0.83*strike
+			limbs.right.rotation.x = limbs.left.rotation.x
+			limbs.left.rotation.y = 0.42*lift-0.27*strike
+			limbs.right.rotation.y = -limbs.left.rotation.y

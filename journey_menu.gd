@@ -18,11 +18,14 @@ const LEGEND := [
 	["Space","이동 방향으로 회피 · 가만히 있으면 뒤로"],
 	["F  /  C","상점과 보물함 이용 · 카드 도감"],
 	["Esc  /  M  /  B","일시 정지 · 전체 소리 · 배경음악"],
-	["G  /  H","여정과 길 안내 · 약병 사용"]
+	["G  /  H  /  I","길 안내 · 약병 사용 · 장비 강화"]
 ]
 
 var city: Node
 var font: Font
+const PRICE := [4,10,18]
+const GEAR := ["속사 장갑","사슬 갑옷","바람 장화"]
+var result := ""
 var clock := 0.0
 var mode := ""
 var actions: Array = []
@@ -60,9 +63,21 @@ func open(page: String) -> void:
 			actions.append(["조작법","help"])
 		"oath":
 			actions = [["시련에 도전한다","trial"],["그대로 떠난다","forward"]]
+		"gear":
+			result = ""
+			for title in GEAR:
+				actions.append([title,"upgrade"])
 		"guide":
 			actions = [["주요 목표","track"],["뱃사공의 종","track"],["가까운 상점","track"]]
-			choice = city.tracking
+			if city.hall.inside:
+				actions.clear()
+				for key in ["A","B","V","S"]:
+					actions.append([city.hall.name_of(key),"fixture",key])
+				choice = ["A","B","V","S"].find(city.hall.aim)
+			else:
+				if not city.in_trial:
+					actions.append([city.hall.TITLES[city.chapter],"track"])
+				choice = city.tracking
 		"passage":
 			for i in 2:
 				actions.append([city.Campaign.GIFTS[city.chapter*2+i][0],"take"])
@@ -107,6 +122,11 @@ func _select() -> void:
 		"help": help = true
 		"back": open(previous)
 		"resume": _resume()
+		"upgrade":
+			_upgrade()
+		"fixture":
+			city.hall.choose(city,actions[choice][2])
+			_resume()
 		"track":
 			city.track(choice)
 			_resume()
@@ -150,7 +170,7 @@ func handle(key: Key) -> void:
 			help = false
 			queue_redraw()
 		return
-	if mode=="guide" and key in [KEY_G,KEY_ESCAPE]:
+	if (mode=="guide" and key in [KEY_G,KEY_ESCAPE]) or (mode=="gear" and key in [KEY_I,KEY_ESCAPE]):
 		_resume()
 		return
 	if key in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE] or (mode=="death" and key==KEY_R):
@@ -225,6 +245,9 @@ func _draw() -> void:
 		_bar(x,y,1,1,Color(BRASS,0.25+0.27*p.z))
 	if help:
 		_help_page()
+		return
+	if mode=="gear":
+		_gear_page()
 		return
 	if mode=="guide":
 		_guide_page()
@@ -326,8 +349,10 @@ func _journal() -> void:
 
 
 func _button(i: int) -> Rect2:
+	if mode=="gear":
+		return Rect2(42,76+i*41,396,37)
 	if mode=="guide":
-		return Rect2(40,105+i*31,196,27)
+		return Rect2(40,98+i*28,196,24)
 	if mode in ["passage","rescue","oath"]:
 		return Rect2(40,117+i*36,400,32)
 	return Rect2(30,143+i*26,174,24)
@@ -397,9 +422,9 @@ func _guide_page() -> void:
 	_journal()
 	_txt(40,49,"길잡이",PAPER,22)
 	var summary := [ "북문을 지키는 종지기를 쓰러뜨려라.","피난선을 묶은 쇠사슬을 풀어라.","등대의 렌즈를 되찾아라.","가시덩굴의 근원을 찾아라.","성채의 용광로를 멈춰라.","재의 섭정을 몰아내라." ]
-	_txt(40,70,summary[city.chapter],METAL)
+	_txt(40,70,"카드로 공명 후 F로 적을 기절시켜라." if city.hall.inside else summary[city.chapter],METAL)
 	_txt(40,90,"목적지를 고르면 바닥에 길이 표시된다.",DULL)
-	for i in 3:
+	for i in actions.size():
 		var box := _button(i)
 		var y := int(box.position.y)
 		var picked := i==choice
@@ -409,9 +434,78 @@ func _guide_page() -> void:
 			_stamp(51,y+13,BRASS)
 		_txt(63,y+18,actions[i][0],PAPER if picked else DULL)
 		var goal: String = city.Campaign.GATES[city.chapter] if city.cleared() else "전투 %d" % (city.fight.wave+1)
-		var status: String = [goal,"%d / 3" % city.field.bells,"동전 %d" % city.field.coins][i]
+		var flags: int = city.vaults[city.chapter]
+		var status: String = [goal,"%d / 3" % city.field.bells,"동전 %d" % city.field.coins,"완료" if flags==7 else "별철 +2"][i]
+		if city.hall.inside:
+			status = "출구" if i==3 else ("완료" if flags & (1<<i) else ("잠김" if i==2 and flags!=3 else "미완료"))
 		_txt(226-ceili(font.get_string_size(status,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x),y+18,status,BRASS)
-	_txt(40,211,"종 1개  ·  약병 1개    H 회복",DULL)
-	_txt(40,227,"2장부터 종 3개  ·  출구에서 시련",METAL)
+	_txt(40,224,"F 조사   ·   I 장비   ·   H 약병" if city.hall.inside else "2장부터 종 3개  ·  출구에서 시련",METAL)
 	_txt(40,244,"G  닫기     위아래 선택     Enter  안내",BRASS)
 	_txt(272,244,"새벽의 인장   %d / 5" % city.seals,BRASS)
+
+const PORTRAITS := [
+	["...x.x....","..p#p#px..",".xp#p#p#x.",".###+###+.","..######p.",".p+#p#px..",".x+xx+x...","..+++++...","..p##px...","..xxxxx..."],
+	[".pp....pp.","px#pxxp#xp","x###pp###x","x+p####p+x","..#p##p#..","..p#pp#p..","..#p##p#..","..x++++x..","..p#pp#p..","...xppx..."],
+	["....pp++p.","....p###x.","....x++px.","....p###x.","....x##px.","...p###px.","..p##xp##.","pp##px##x.","x++++++px.","xxxx..xxx."]
+]
+
+
+func _upgrade() -> void:
+	var rank: int = city.gear[choice]
+	if rank>=3:
+		result = "마지막 단계까지 강화했다."
+	elif city.ore<rank+1 or city.field.coins<PRICE[rank]:
+		result = "별철이나 동전이 부족하다."
+	else:
+		city.ore -= rank+1
+		city.field.coins -= PRICE[rank]
+		city.gear[choice] += 1
+		if choice==1:
+			city.player_hp += 1
+		city._save_checkpoint()
+		city.sound.variant("steel",-4,1.05+rank*0.12)
+		result = "%s +%d   ·   강화해 장착했다." % [GEAR[choice],rank+1]
+		return
+	city.sound.cue("trap")
+
+
+func _icon(slot: int, top: int) -> void:
+	var metal: Color = [DULL,METAL,BRASS,PAPER][city.gear[slot]]
+	for row in 10:
+		for x in 10:
+			var ink: String = PORTRAITS[slot][row][x]
+			if ink!=".":
+				_bar(54+x*2,top+8+row*2,2,2,{"p":metal,"#":metal.darkened(0.32),"x":metal.darkened(0.6),"+":BRASS}[ink])
+
+
+func _gear_page() -> void:
+	_bar(25,15,430,239,Color(INK,0.97))
+	_bar(26,16,428,1,PATINA)
+	_bar(26,252,428,1,PATINA)
+	_txt(42,46,"장비 강화",PAPER,21)
+	_txt(257,43,"별철  %d      동전  %d" % [city.ore,city.field.coins],BRASS)
+	_txt(42,65,"금고에서 별철 두 개, 지역 보스에게서 한 개를 얻는다.",METAL)
+	for i in 3:
+		var r: int = city.gear[i]
+		var box := _button(i)
+		var y := int(box.position.y)
+		draw_rect(box,EARTH if choice==i else Color("#1b1c21"))
+		if choice==i:
+			draw_rect(box,PATINA,false,1)
+		_icon(i,y)
+		_txt(85,y+16,GEAR[i]+"  +"+str(r),PAPER)
+		for n in 3:
+			_bar(85+n*20,y+24,17,3,BRASS if r>n else PATINA.darkened(0.46))
+		var next := mini(3,r+1)
+		var value: String = ["공격 간격  %.3f초" % (0.52-0.045*next),
+			"최대 체력  %d" % (city.PLAYER_MAX_HP-r+next),
+			"회피 대기  %.2f초" % (city.fight.dodge_duration()+(r-next)*0.1)][i]
+		_txt(176,y+15,"다음 단계" if r<3 else "최대 단계",DULL)
+		_txt(176,y+30,value,METAL)
+		if r<3:
+			var rich: bool = city.ore>r and city.field.coins>=PRICE[r]
+			_txt(324,y+22,"별철 %d   동전 %d" % [r+1,PRICE[r]],BRASS if rich else DULL)
+		else:
+			_txt(353,y+22,"완성",BRASS)
+	_txt(42,216,result if result else "강화한 장비는 이번 여정이 끝날 때까지 유지된다.",METAL)
+	_txt(42,239,"I  닫기        위아래  선택        Enter  강화",BRASS)

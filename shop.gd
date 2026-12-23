@@ -67,7 +67,7 @@ func build_exterior(parent: Node, material: ShaderMaterial) -> void:
 
 
 func nearby() -> int:
-	if _city.in_combat or _city.won or _city.player_hp<=0 or not _city.field.pending.is_empty():
+	if _city.hall.inside or _city.in_combat or _city.won or _city.player_hp<=0 or not _city.field.pending.is_empty():
 		return -1
 	for i in locations.size():
 		var delta: Vector2 = _city.player-locations[i]

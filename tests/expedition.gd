@@ -6,6 +6,7 @@ var route := PackedVector2Array()
 var next := 0
 var turn_keys := "--turn-keys" in OS.get_cmdline_user_args()
 var trials := "--trials" in OS.get_cmdline_user_args()
+var vaults := "--vaults" in OS.get_cmdline_user_args()
 var all_bells := trials or "--bells" in OS.get_cmdline_user_args()
 var failures := 0
 var last_wave := -1
@@ -20,7 +21,7 @@ func _danger_late() -> bool:
 	var art = fight.arts
 	if art.remaining>0.0 and art.remaining<0.16 and art.style in [1,3,5] and art._inside(city.player):
 		return true
-	if art.style==4 and art.after>0 and not art.wave_hit and city.player.distance_to(art.origin)-art.radius<0.43:
+	if art.style==4 and art.after>0 and not art.wave_hit and absf(city.player.distance_to(art.origin)-art.radius)<0.43:
 		return true
 	for m in fight.members:
 		if m.hp>0 and m.windup>0.0 and m.windup<0.16 and not m.ranged and m.pos.distance_to(city.player)<1.02:
@@ -49,7 +50,24 @@ func _approach(dest: Vector2) -> void:
 		next=1 if route.size()>1 and city._blocked(route[0],0.11) else 0
 	while next<route.size()-1 and city.player.distance_to(route[next])<0.125:
 		next += 1
-	var turn := _steer(route[next])
+	# A dodge can end between a wall and a lamppost. Back out around the
+	# post before following the tile centres again.
+	var target := route[next]
+	for prop in city.objects:
+		var p: Vector2 = prop.position
+		if city.player.distance_to(p)>prop.collider+0.155:
+			continue
+		if Geometry2D.get_closest_point_to_segment(p,city.player,target).distance_to(p)<prop.collider+0.108:
+			var away: Vector2 = (city.player-p).normalized()
+			var side := away.orthogonal()
+			if side.dot(target-p)<0:
+				side = -side
+			var detour: Vector2 = city.player+side*0.16+away*0.06
+			if city._blocked(detour,0.11):
+				detour = city.player-side*0.16+away*0.06
+			target = detour
+			break
+	var turn := _steer(target)
 	_key(KEY_W,turn<0.35)
 
 
@@ -72,16 +90,19 @@ func _bells() -> bool:
 
 
 func _walk(at: Vector2) -> bool:
-	if at==city.EXIT and all_bells:
+	if at==city.EXIT and vaults:
+		if not _raid():
+			return false
+	if at==city.EXIT and (all_bells or vaults):
 		for i in 15000:
 			if city.player_hp<=0:
 				return false
-			if not _bells():
+			if not all_bells or not _bells():
 				_approach(city.EXIT)
 			_step()
 			if city.won:
 				_key(KEY_W,false)
-				return city.field.bells==3
+				return not all_bells or city.field.bells==3
 		return false
 	return super._walk(at)
 
@@ -156,6 +177,9 @@ func _finish() -> void:
 		assert(city.chapter==chapter and not city.won)
 		last_wave=-1
 		var start: float = city.play_time
+		if vaults and not _raid():
+			quit(1)
+			return
 		for pack in city.encounters:
 			expected+=pack[2].size()
 		while not city.won:
@@ -187,5 +211,45 @@ func _finish() -> void:
 		assert(city.bells_rung+city.field.bells==18)
 	if trials:
 		assert(city.seals==5)
+	if vaults:
+		assert(city.vaults==[7,7,7,7,7,7])
+		print("6 vaults, gear ",city.gear," ore ",city.ore)
 	print("PASS: full campaign, ",city.seals," seals, ",city.bells_rung+city.field.bells," bells, 15 rescues, ",expected," unique enemies, ",city.Campaign.clock(city.play_time)," active, ",city.Campaign.clock(city.battle_time)," combat, ",failures," retries")
 	quit()
+
+
+func _raid() -> bool:
+	route.clear()
+	for i in 15000:
+		if city.player_hp<=0:
+			print("Lost in ",city.chapter," room ",city.hall.current)
+			return false
+		if city.hall.inside and city.hall.current>0:
+			_act()
+		else:
+			var goal: Vector2 = city.hall.entry
+			if city.hall.inside:
+				goal = city.hall.fixtures[city.hall.aim]
+			if city.player.distance_to(goal)>0.53 or not city._has_path(city.player,goal):
+				_approach(goal)
+			else:
+				_key(KEY_W,false)
+				_key(KEY_Q,false)
+				_key(KEY_E,false)
+				route.clear()
+				_press(KEY_F)
+				fight=city.fight
+				if not city.hall.inside and city.vaults[city.chapter]==7:
+					expected+=6
+					_press(KEY_I)
+					assert(city.menu.mode=="gear")
+					for slot in [1,2,0]:
+						while city.menu.choice!=slot:
+							_press(KEY_DOWN)
+						if city.gear[slot]<3:
+							_press(KEY_ENTER)
+					_press(KEY_I)
+					return true
+		_step()
+	print("Vault blocked in ", city.chapter," at ",city.player," seal ",city.hall.current," goal ",city.hall.aim," enemy ",city.enemy)
+	return false

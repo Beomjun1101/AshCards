@@ -155,9 +155,17 @@ func _draw_chart(field: Node, enemy_known: bool) -> void:
 				"shrine": _cross(p, hue, 1)
 				"coin": draw_rect(Rect2(p, Vector2.ONE), hue.lightened(0.2))
 				_: draw_rect(Rect2(p, Vector2.ONE), hue)
-	for pos in game.shop.locations:
-		if _chart_known(field,pos):
-			_diamond(_chart_at(pos),2,AMBER)
+	if game.hall.inside:
+		for key in game.hall.fixtures:
+			var pos: Vector2 = game.hall.fixtures[key]
+			if _chart_known(field,pos):
+				_diamond(_chart_at(pos),2,AMBER if key=="V" else JADE)
+	else:
+		for pos in game.shop.locations:
+			if _chart_known(field,pos):
+				_diamond(_chart_at(pos),2,AMBER)
+		if game.practice_id==0 and _chart_known(field,game.hall.entry):
+			_diamond(_chart_at(game.hall.entry),2,JADE)
 	if field.active("mark") and _chart_known(field, field.saved):
 		_cross(_chart_at(field.saved), AMBER, 1)
 	if enemy_known or atlas or game.in_combat:

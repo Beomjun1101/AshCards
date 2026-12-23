@@ -13,6 +13,7 @@ func _run() -> void:
 	city.set_process(false)
 	city.set_physics_process(false)
 	var total := 0
+	var masks := {}
 	for chapter in range(1, Maps.ROUTES.size()):
 		city._build_district(chapter)
 		var plan: Array = Maps.PLANS[chapter]
@@ -20,6 +21,9 @@ func _run() -> void:
 		for row: String in plan:
 			assert(row.length()==city.MAP_SIZE.x)
 		var reachable := _reachable(city)
+		var mask := _check_terrain(city,reachable)
+		assert(not masks.has(mask))
+		masks[mask] = true
 		for prop in city.objects:
 			assert(reachable.has(Vector2i(prop.position.floor())))
 		for k in city.shop.locations.size():
@@ -38,7 +42,7 @@ func _run() -> void:
 				assert(not city._blocked(spawn,0.15))
 				assert(reachable.has(Vector2i(spawn.floor())))
 		total += _check_route(city)
-	print("PASS: 5 district plans, 60 open arenas, reachable spawns, props, items and shops, ",total," dry steps")
+	print("PASS: 5 distinct basins and bridge networks, 60 open arenas, reachable spawns, props, items and shops, ",total," dry steps")
 	quit()
 
 
@@ -83,3 +87,35 @@ func _check_route(city: Node) -> int:
 				assert(not city._blocked(path[j-1]+dir*(k/8.0),0.15))
 		length += path.size()-1
 	return length
+
+
+# Read back the quads emitted for the ground. A paving slab over a river can
+# disguise a collision even when both navigation and the minimap are correct.
+func _check_terrain(city: Node, reachable: Dictionary) -> String:
+	var land: Node = city.landscape
+	var ground: PackedVector3Array = land.ground_mesh(city.MAP_SIZE).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var dry := {}
+	for start in range(0,ground.size(),6):
+		var lo := ground[start]
+		var hi := ground[start+1]
+		for x in range(int(lo.x),int(hi.x)):
+			dry[Vector2i(x,int(lo.z))] = true
+	var mask := ""
+	for y in city.MAP_SIZE.y:
+		for x in city.MAP_SIZE.x:
+			var at := Vector2i(x,y)
+			var channel: bool = land.is_water(at)
+			var deck: bool = land.is_bridge(at)
+			assert(not (deck and channel))
+			assert(dry.has(at)==(not deck and not channel))
+			if channel:
+				assert(city._blocked(Vector2(at)+Vector2(0.5,0.5),0.11))
+			elif city._cell(at)==0:
+				assert(reachable.has(at))
+			assert(land.is_wood(at)==(deck and city.chapter in [1,3]))
+			mask += "~" if channel else ("=" if deck else ".")
+	assert(city.field.sites.bridge==land.crossings())
+	for at in land.crossings():
+		assert(land.is_bridge(Vector2i(at.floor())) and not city._blocked(at,0.15))
+		assert(reachable.has(Vector2i(at.floor())))
+	return mask

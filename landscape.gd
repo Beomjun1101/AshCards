@@ -1,5 +1,8 @@
 extends Node3D
 
+const Maps = preload("res://outer_maps.gd")
+const Terrain = preload("res://district_terrain.gd")
+
 # Each reach is (last row, west cell, east cell), inclusive. The dry street
 # surface, the embankments and movement queries all use this same outline.
 const REACHES := [
@@ -27,6 +30,41 @@ var surface := SurfaceTool.new()
 var material: ShaderMaterial
 var wheel: MeshInstance3D
 var rng := RandomNumberGenerator.new()
+var district := 0
+var water := {}
+var decks := {}
+var centers: Array[Vector2] = []
+
+
+func configure(chapter: int) -> void:
+	district = chapter
+	water.clear()
+	decks.clear()
+	centers.clear()
+	if chapter==0:
+		centers.assign([Vector2(26.5,8.5),Vector2(26.5,22.5),Vector2(26.5,35.5)])
+		return
+	var plan: Array = Maps.PLANS[district]
+	for y in plan.size():
+		var row: String = plan[y]
+		for x in row.length():
+			if row[x]=="~":
+				water[Vector2i(x,y)] = true
+	for span: Rect2i in Terrain.SPANS[district]:
+		centers.append(Vector2(span.position)+Vector2(span.size)*0.5)
+		for y in range(span.position.y,span.end.y):
+			for x in range(span.position.x,span.end.x):
+				decks[Vector2i(x,y)] = true
+
+
+func crossings() -> Array[Vector2]:
+	return centers
+
+
+func is_wood(cell: Vector2i) -> bool:
+	if district==0:
+		return is_bridge(cell) and absf(cell.y-22.5)>4.0
+	return district in [1,3] and decks.has(cell)
 
 
 func river_bounds(y: int) -> Vector2i:
@@ -37,6 +75,8 @@ func river_bounds(y: int) -> Vector2i:
 
 
 func is_bridge(cell: Vector2i) -> bool:
+	if district>0:
+		return decks.has(cell)
 	if cell.y not in CROSSINGS:
 		return false
 	var span := river_bounds(cell.y)
@@ -44,6 +84,8 @@ func is_bridge(cell: Vector2i) -> bool:
 
 
 func is_water(cell: Vector2i) -> bool:
+	if district>0:
+		return water.has(cell)
 	if cell.x < 22 or cell.x > 30 or cell.y < 0 or cell.y > 43:
 		return false
 	var span := river_bounds(cell.y)
@@ -110,6 +152,19 @@ func _bar(a: Vector3, b: Vector3, radius: float, color: Color) -> void:
 
 func ground_mesh(size: Vector2i) -> ArrayMesh:
 	_start()
+	if district>0:
+		# Draw only dry runs. The deck or liquid mesh occupies the gap.
+		for y in size.y:
+			var left := -1
+			for x in size.x+1:
+				var cell := Vector2i(x,y)
+				var dry := x<size.x and not water.has(cell) and not decks.has(cell)
+				if dry and left<0:
+					left = x
+				elif not dry and left>=0:
+					_flat(left,x,0,y,y+1,Color.WHITE)
+					left = -1
+		return surface.commit()
 	var z := 0
 	for reach in REACHES:
 		if z >= size.y:
@@ -124,7 +179,10 @@ func ground_mesh(size: Vector2i) -> ArrayMesh:
 
 func build(world: Node, street: ShaderMaterial) -> void:
 	material = street
-	rng.seed = 7319
+	rng.seed = 7319+district
+	if district>0:
+		Terrain.new().build(self)
+		return
 	_start()
 	var z := 0
 	var previous := river_bounds(0)

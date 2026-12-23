@@ -39,7 +39,9 @@ var focal := 0.0
 func _ready() -> void:
 	texture_filter = TEXTURE_FILTER_NEAREST
 	var mist := MIST
-	if world.chapter>0 and world.route_points.size()==14:
+	if world.hall.inside:
+		mist = world.hall.art.HAZE[world.chapter]
+	elif world.chapter>0 and world.route_points.size()==14:
 		buildings = Scenery.new()
 		mist = Scenery.MISTS[world.chapter]
 	else:
@@ -70,6 +72,16 @@ func _ready() -> void:
 	camera.far = 13.0
 	add_child(camera)
 	camera.make_current()
+	if world.hall.inside:
+		add_child(world.landscape)
+		add_child(world.hall.art)
+		world.hall.art.furnish(world,street_material)
+		street_material.set_shader_parameter("lamp_points",world.hall.art.lamps)
+		street_material.set_shader_parameter("sky_light",Vector3(1.22,1.12,1.02))
+		add_child(props)
+		props.build(world, models, street_material)
+		add_child(field_art)
+		return
 	var ground := MeshInstance3D.new()
 	ground.mesh = world.landscape.ground_mesh(world.MAP_SIZE)
 	add_child(world.landscape)
@@ -112,7 +124,10 @@ func update_view(at: Vector2, angle: float, fov: float, vertical_offset: float, 
 	if buildings is Scenery:
 		buildings.weather.set_shader_parameter("clock",world.field.elapsed)
 	field_art.sync(world.field)
-	buildings.entrance.visible = world.cleared()
+	if world.hall.inside:
+		world.hall.art.sync(world)
+	else:
+		buildings.entrance.visible = world.cleared()
 	queue_redraw()
 
 

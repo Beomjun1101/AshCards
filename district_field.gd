@@ -49,8 +49,8 @@ func setup(game: Node) -> void:
 	city = game
 	saved = city.START
 	explored[Vector2i(city.player.floor())] = true
-	for y in [8,22,35]:
-		_site("bridge", Vector2(26.5,y+0.5))
+	for at in city.landscape.crossings():
+		_site("bridge",at)
 	_site("patrol", city.enemy)
 	for prop in city.objects:
 		var kind: String = prop.model
@@ -205,7 +205,7 @@ func _path(destination: Vector2) -> void:
 
 
 func crossable(a: Vector2,b: Vector2) -> bool:
-	if maxf(a.x,b.x)<22 or minf(a.x,b.x)>31:
+	if city.chapter==0 and (maxf(a.x,b.x)<22 or minf(a.x,b.x)>31):
 		return true
 	var steps := maxi(1,ceili(a.distance_to(b)*4))
 	for i in range(1,steps):

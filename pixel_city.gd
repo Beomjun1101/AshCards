@@ -22,6 +22,11 @@ const SPRINT_SPEED := 2.18
 const ENGAGE_RANGE := 2.25
 const Campaign = preload("res://campaign.gd")
 var gifts: Array = []
+var hall := preload("res://vault.gd").new()
+var vaults := [0,0,0,0,0,0]
+var gear := [0,0,0]
+var ore := 0
+var view_panel := TextureRect.new()
 var rescued := 0
 var bells_rung := 0
 var play_time := 0.0
@@ -33,7 +38,7 @@ var tracking := 0
 var destination := Vector2.ZERO
 var path_hint := PackedVector2Array()
 var PLAYER_MAX_HP: int:
-	get: return 7 if 1 in gifts else 5
+	get: return (7 if 1 in gifts else 5)+gear[1]
 const ENEMY_MAX_HP := 6
 const IMPACT_TIME := 0.32
 var EXIT := Vector2(42.5, 4.6)
@@ -162,7 +167,6 @@ func _ready() -> void:
 	display.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(display)
 	_mount_street()
-	var view_panel := TextureRect.new()
 	view_panel.texture = display.get_texture()
 	view_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	view_panel.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -184,10 +188,15 @@ func _ready() -> void:
 
 
 func _mount_street() -> void:
+	if not hall.inside and practice_id==0:
+		hall.find_entry(self)
 	street = StreetView.new()
 	street.world = self
 	display.add_child(street)
-	shop.build_exterior(street,street.street_material)
+	if not hall.inside:
+		shop.build_exterior(street,street.street_material)
+		if practice_id==0:
+			hall.mount(self)
 	display.add_child(field)
 
 
@@ -290,6 +299,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if key>=KEY_1 and key<=KEY_5:
 			field.exchange(key-KEY_1)
 			return
+	if key==KEY_I and hall.current==0 and practice_id==0 and not in_combat and player_hp>0 and not won and chapter_delay<=0 and active_cast_slot<0:
+		menu.open("gear")
+		return
 	if key==KEY_G and practice_id==0 and not in_combat and player_hp>0 and not won and chapter_delay<=0:
 		menu.open("guide")
 		return
@@ -328,6 +340,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			else:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 		KEY_F:
+			if not in_combat and active_cast_slot<0 and field.pending.is_empty() and chapter_delay<=0:
+				if hall.inside:
+					hall.interact(self)
+					return
+				if practice_id==0 and not in_trial and hall.near(self,hall.entry):
+					hall.enter(self)
+					return
 			var nearby := shop.nearby()
 			if nearby>=0 and chapter_delay<=0 and active_cast_slot<0 and field.pending.is_empty():
 				shop.open_at(nearby)
@@ -441,13 +460,13 @@ func _move_player(delta: float) -> void:
 	if foot_distance>0.52:
 		foot_distance = 0.0
 		if not field.active("silence"):
-			sound.step(landscape.is_bridge(Vector2i(player.floor())) and absf(player.y-22.5)>4)
+			sound.step(landscape.is_wood(Vector2i(player.floor())))
 	fov = lerpf(fov, 84.0 if sprint else 78.0, 1.0 - exp(-11.0 * delta))
 	step_phase += velocity.length() * 8.0 * delta
 
 
 func cleared() -> bool:
-	return practice_id==0 and fight.wave==encounters.size()-1 and fight.alive()==0
+	return not hall.inside and practice_id==0 and fight.wave==encounters.size()-1 and fight.alive()==0
 
 
 func _step_enemy(direction: Vector2, speed: float, delta: float) -> void:
@@ -486,6 +505,8 @@ func _release_card() -> void:
 			cooldowns[active_cast_slot] = 0.0
 			return
 		field.tell(cast_card.explore[0],1.8)
+		if hall.inside:
+			hall.attune(self)
 		field.run(cast_card.explore,cast_card.rank,false)
 		return
 	fight.shot_index = fight.target
@@ -551,6 +572,7 @@ func _damage_enemy(amount: int, index := -1) -> void:
 	m.hp -= m.damage
 	if m.kind==2:
 		fight.interrupt_ritual(m.damage)
+	fight.arts.on_damage(m)
 	sound.strike(m.kind,m.damage,m.hp<=0)
 	if m.hp>0:
 		return
@@ -567,7 +589,7 @@ func _damage_enemy(amount: int, index := -1) -> void:
 		if fight.rule=="briar":
 			fight.danger(m.pos,0.68,1.2)
 		return
-	if chapter>0 and encounters[fight.wave][5]:
+	if not hall.inside and chapter>0 and encounters[fight.wave][5]:
 		rescued += 1
 		player_hp = PLAYER_MAX_HP
 		field.tell("구조 성공 · 체력 회복",2.3)
@@ -576,6 +598,9 @@ func _damage_enemy(amount: int, index := -1) -> void:
 	fight.hazards.clear()
 	fight.alert = 0.0
 	sound.cue("bell")
+	if hall.inside:
+		hall.defeated(self)
+		return
 	if practice_id>0:
 		chapter_delay = 2.0
 		return
@@ -585,7 +610,8 @@ func _damage_enemy(amount: int, index := -1) -> void:
 			flasks = 3
 			field.tell("새벽의 인장 획득 · 약병을 모두 채웠다",4.0)
 		else:
-			field.tell("%s에 도달하세요" % Campaign.GATES[chapter],4.0)
+			ore += 1
+			field.tell("별철 +1   ·   I 강화   ·   %s으로" % Campaign.GATES[chapter],4.0)
 		_save_checkpoint()
 		return
 	chapter_delay = 1.45
@@ -632,6 +658,8 @@ func _slide(at: Vector2, motion: Vector2, radius: float) -> Vector2:
 
 
 func _blocked(at: Vector2, radius: float) -> bool:
+	if hall.inside and hall.obstructed(self,at,radius):
+		return true
 	for corner in [Vector2(-1, -1), Vector2(-1, 1), Vector2(1, -1), Vector2(1, 1)]:
 		var sample: Vector2 = (at + corner * radius).floor()
 		if landscape.is_water(Vector2i(sample)):
@@ -789,6 +817,7 @@ func _shape_houses() -> void:
 
 
 func _build_map() -> void:
+	landscape.configure(chapter)
 	map.resize(MAP_SIZE.x * MAP_SIZE.y)
 	_block(0, 0, MAP_SIZE.x, 1, 6)
 	_block(0, MAP_SIZE.y - 1, MAP_SIZE.x, 1, 6)
@@ -871,7 +900,7 @@ func _build_hud() -> void:
 		card_labels.append(_label(layer, Vector2(12, 244 if slot==0 else 228)))
 	controls = _label(layer, Vector2.ZERO, Color("#c6c7c6"))
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	controls.text = "WASD 이동  F 조사  C 도감"
+	controls.text = "WASD 이동  F 조사  I 장비"
 	controls.text += "\n1~5 카드  G 여정  H 약병"
 	controls.position = Vector2(468.0 - controls.get_combined_minimum_size().x, 10)
 	card_arm = CardArm.new()
@@ -912,6 +941,8 @@ func _bearing(target: Vector2) -> String:
 
 
 func _area() -> String:
+	if hall.inside:
+		return hall.TITLES[chapter]
 	if chapter>0:
 		return Campaign.DISTRICTS[chapter]
 	if landscape.is_bridge(Vector2i(player.floor())):
@@ -948,6 +979,8 @@ func _turn_to(goal: Vector2) -> String:
 
 
 func nearest_stop(which: int) -> Vector2:
+	if which==3:
+		return hall.entry
 	var options := []
 	if which==1:
 		for item in field.items:
@@ -998,8 +1031,12 @@ func _update_hud() -> void:
 	status.text = title + "   ·   " + _area()
 	if practice:
 		objective.text = "연습 중   ·   R 본편 복귀   ·   C 카드 변경"
+	elif hall.inside:
+		objective.text = hall.objective(self)
 	elif tracking!=0 and not in_combat:
 		var label := "뱃사공의 종 %d / 3" % field.bells if tracking==1 else "상점"
+		if tracking==3:
+			label = hall.TITLES[chapter]
 		objective.text = label+"   ·   "+_turn_to(destination)+"    G 복귀"
 	elif cleared():
 		objective.text = Campaign.GATES[chapter]+"   ·   " + _turn_to(EXIT)
@@ -1012,12 +1049,17 @@ func _update_hud() -> void:
 		elif chapter>0:
 			sector = "%d장   %d / 12" % [chapter+1,encounters[fight.wave][3]]
 		objective.text = sector+"   "+fight.title+"   ·   "+_turn_to(enemy)
-	if objective.get_combined_minimum_size().x>332.0:
+	if HUD_FONT.get_string_size(objective.text,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x>305.0:
 		objective.text = objective.text.replace("다음 모퉁이  ","")
+	if HUD_FONT.get_string_size(objective.text,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x>305.0:
+		objective.text = objective.text.replace("  "," ").replace("구출전 · ","구출 ")
 	if field.active("ping"):
 		guide.text = field.compass + "  ·  " + _bearing(field.current_target)
 	elif field.active("scan") and enemy_hp>0:
 		guide.text = "공격까지 %.1f초" % enemy_windup if enemy_windup>0 else "순찰 추적  ·  " + _bearing(enemy)
+	elif hall.inside:
+		var bits: int = vaults[chapter]
+		guide.text = "금고 개방 완료" if bits==7 else "봉인   %d / 2" % ((bits&1)+((bits>>1)&1))
 	elif not in_combat:
 		var face := trace(player,Vector2.UP.rotated(angle))
 		if face.x<1.5:
@@ -1027,7 +1069,12 @@ func _update_hud() -> void:
 			guide.text = "왼쪽 상점  ·  오른쪽 무료 보물함"
 	notice.text = field.prompt if not in_combat else ""
 	var near := shop.nearby()
-	if near>=0 and chapter_delay<=0:
+	var prompt: String = hall.prompt(self) if hall.inside and not in_combat else ""
+	if not prompt.is_empty() and (not field.active("message") or ("수호대" in prompt and not "공명" in field.message)):
+		notice.text = prompt
+	elif not hall.inside and practice_id==0 and not in_combat and not in_trial and chapter_delay<=0 and hall.near(self,hall.entry) and field.pending.is_empty():
+		notice.text = "F   "+hall.TITLES[chapter]+" 들어가기   ·   "+("탐색 완료" if vaults[chapter]==7 else "별철 +2")
+	elif near>=0 and chapter_delay<=0:
 		notice.text = "F   " + shop.TITLES[near] + " 들어가기"
 	elif not in_combat and not field.pending.is_empty():
 		notice.text = "%s 교체  1~5 선택 · Esc 취소" % field.pending.card.title
@@ -1071,6 +1118,8 @@ func _update_screen() -> void:
 
 
 func _start_new() -> void:
+	if hall.inside:
+		hall.leave(self,false)
 	_build_district(0)
 	play_time = 0.0
 	battle_time = 0.0
@@ -1084,6 +1133,9 @@ func _start_new() -> void:
 
 
 func _save_checkpoint() -> void:
+	if hall.inside:
+		hall.checkpoint(self)
+		return
 	var slots := []
 	for i in 5:
 		slots.append(loadout.card_at(i))
@@ -1092,7 +1144,8 @@ func _save_checkpoint() -> void:
 	for m in fight.members:
 		roster.append(m.hp)
 		undead.append(m.undead)
-	checkpoint = {"chapter":chapter,"gifts":gifts.duplicate(),"rescued":rescued,"bells_rung":bells_rung,
+	checkpoint = {"gear":gear.duplicate(),"ore":ore,"vaults":vaults.duplicate(),
+		"chapter":chapter,"gifts":gifts.duplicate(),"rescued":rescued,"bells_rung":bells_rung,
 		"flasks":flasks,"trial":in_trial,"seals":seals,"play_time":play_time,"battle_time":battle_time,"roster":roster,"undead":undead,"ritual":fight.ritual_used,"player_hp":player_hp,"explored":field.explored.duplicate(),
 		"wave":fight.wave,"kills":fight.kills,"perfects":fight.perfects,"earned":fight.earned,
 		"shop":shop.snapshot(),"weapon":weapon_level, "player":player, "angle":angle, "slots":slots,
@@ -1202,6 +1255,11 @@ func _advance_site(index: int) -> void:
 
 
 func _restore_checkpoint(retry := true) -> void:
+	if hall.inside:
+		hall.leave(self,false)
+	gear = checkpoint.gear.duplicate()
+	ore = checkpoint.ore
+	vaults = checkpoint.vaults.duplicate()
 	_build_district(checkpoint.chapter)
 	seals = checkpoint.seals
 	if checkpoint.trial and not in_trial:
@@ -1225,6 +1283,12 @@ func _restore_checkpoint(retry := true) -> void:
 	fight.perfects = checkpoint.perfects
 	fight.earned = checkpoint.earned
 	player = checkpoint.player
+	# A newly cut channel may occupy a pre-expansion save position.
+	if _blocked(player,0.10):
+		player = START
+		player = field._safe(checkpoint.player)
+		if _blocked(player,0.11):
+			player = START
 	previous_player = player
 	angle = checkpoint.angle
 	pitch = 0.0
@@ -1247,8 +1311,11 @@ func _restore_checkpoint(retry := true) -> void:
 	field.history.clear()
 	field.route.clear()
 	field.pending.clear()
-	field.saved = checkpoint.saved
+	field.saved = field._safe(checkpoint.saved)
 	field.items = checkpoint.items.duplicate(true)
+	for item in field.items:
+		if _blocked(item.pos,0.105):
+			item.pos = field._safe(item.pos)
 	field.coins = checkpoint.coins
 	field.bells = checkpoint.bells
 	if checkpoint.blessing:
@@ -1260,6 +1327,7 @@ func _restore_checkpoint(retry := true) -> void:
 		if checkpoint.undead[i]:
 			fight.awaken(fight.members[i])
 		fight.members[i].hp = checkpoint.roster[i]
+		fight.arts.on_damage(fight.members[i])
 	fight.pick()
 	field._chart_count = -1
 	route_start = Vector2i(-1,-1)

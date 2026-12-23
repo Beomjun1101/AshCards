@@ -2,7 +2,7 @@ extends RefCounted
 
 # Only ordinary values are written. Resources are reconstructed from catalog IDs.
 const PATH := "user://ashcards-v1.save"
-const VERSION := 2
+const VERSION := 3
 
 
 # Check a distant district's item layout without loading its meshes behind the title.
@@ -40,14 +40,24 @@ static func read(city: Node,path := PATH) -> Dictionary:
 	if not stream or stream.get_length()<8 or stream.get_length()>524288:
 		return {}
 	var state = stream.get_var(false)
-	if not state is Dictionary or state.get("version") not in [1,VERSION]:
+	if not state is Dictionary or state.get("version") not in [1,2,VERSION]:
 		return {}
 	if state.version==1:
 		# The old northern gate was the end of the original release.
 		state.merge({"chapter":0,"trial":false,"seals":0,"flasks":0,"gifts":[],"rescued":0,"bells_rung":0,"play_time":0.0,"battle_time":0.0},true)
+	if state.version<3:
+		state.merge({"ore":0,"gear":[0,0,0],"vaults":[0,0,0,0,0,0]},true)
 		state.version = VERSION
 	for key in city.checkpoint:
 		if not state.has(key) or typeof(state[key])!=typeof(city.checkpoint[key]):
+			return {}
+	if state.gear.size()!=3 or state.vaults.size()!=6 or state.ore not in range(19):
+		return {}
+	for rank in state.gear:
+		if rank not in [0,1,2,3]:
+			return {}
+	for flags in state.vaults:
+		if flags not in [0,1,2,3,7]:
 			return {}
 	if state.flasks not in range(4) or state.rescued not in range(16) or state.bells not in range(4):
 		return {}
@@ -72,13 +82,13 @@ static func read(city: Node,path := PATH) -> Dictionary:
 		city.OuterMaps.populate(probe,state.chapter)
 		layout = probe.items
 		probe.free()
-	elif city.chapter!=0:
+	elif city.chapter!=0 or city.hall.inside:
 		layout = city.fresh.items
 	if state.wave<0 or state.wave>=packs.size() or state.slots.size()!=5:
 		return {}
 	if state.items.size()!=layout.size() or state.selected not in range(5):
 		return {}
-	if state.roster.size()!=packs[state.wave][2].size() or state.player_hp not in range(1,8 if 1 in state.gifts else 6):
+	if state.roster.size()!=packs[state.wave][2].size() or state.player_hp not in range(1,(8 if 1 in state.gifts else 6)+state.gear[1]):
 		return {}
 	if state.undead.size()!=state.roster.size() or (state.roster.max()==0 and state.wave<packs.size()-1):
 		return {}
@@ -88,7 +98,7 @@ static func read(city: Node,path := PATH) -> Dictionary:
 			return {}
 	if state.weapon not in range(4) or not state.player.is_finite() or not Rect2(Vector2.ONE,Vector2(city.MAP_SIZE)-Vector2(2,2)).has_point(state.player):
 		return {}
-	if state.chapter==city.chapter and city._blocked(state.player,0.10):
+	if state.chapter==0 and city.chapter==0 and not city.hall.inside and city._blocked(state.player,0.10):
 		return {}
 	var hand = city.CardLoadout.new()
 	for i in 5:

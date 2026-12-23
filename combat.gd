@@ -16,6 +16,7 @@ const WAVES := [
 	[2,"수도원 전위대",[[1,10,42.08,14.54],[3,7,41.48,15.24],[3,7,43.06,15.4],[4,6,42.56,13.57]]],
 	[2,"사령술사 · 마지막 종지기",[[2,28,42.5,9.38],[5,10,41.4,10.31],[4,8,43.72,9.78]]]
 ]
+const Bestiary = preload("res://bestiary.gd")
 var arts := preload("res://elite_arts.gd").new()
 var rule := ""
 var blessed_slot := -1
@@ -101,6 +102,7 @@ func begin(game: Node, index: int) -> void:
 			"recovery":members.size()*0.36,"stride":0.0,"gait":0.0,"flash":0.0,"damage":0,
 			"slow":0.0,"stun":0.0,"tracks":history,"patrol":1.8,"sign":-1,"ranged":false,
 			"aim":Vector2.ZERO,"route_cd":0.0,"detour":pos,"attack":0})
+		Bestiary.assign(members.back(),city.chapter)
 	arts.reset(city)
 	if city.practice_id>0:
 		title = "연습 · R 복귀"
@@ -162,7 +164,7 @@ func aimable() -> bool:
 
 
 func dodge_duration() -> float:
-	return 1.25 if 2 in city.gifts else 1.6
+	return (1.25 if 2 in city.gifts else 1.6)-0.10*city.gear[2]
 
 
 func dodge() -> void:
@@ -176,7 +178,7 @@ func dodge() -> void:
 	dodge_cd = dodge_duration()
 	city.sound.cue("dodge")
 	for m in members:
-		if m.hp>0 and m.windup>0.0 and m.windup<=0.24 and not m.ranged and city.player.distance_to(m.pos)<RANGE[m.kind]+0.23:
+		if m.hp>0 and m.windup>0.0 and m.windup<=0.24 and not m.ranged and city.player.distance_to(m.pos)<(Bestiary.REACH[m.species] if m.get("species",0)>0 else RANGE[m.kind])+0.23:
 			_perfect()
 			break
 
@@ -212,7 +214,7 @@ func basic() -> void:
 	pick()
 	if not aimable():
 		return
-	attack_cd = 0.52
+	attack_cd = 0.52-0.045*city.gear[0]
 	var extra := bonus()
 	var power: int = (2 if 0 in city.gifts else 1) + extra
 	if current.mirror:
@@ -313,7 +315,7 @@ func interrupt_ritual(damage: int) -> void:
 
 func awaken(m: Dictionary) -> void:
 	m.undead = true
-	m.name = "망령 · " + NAMES[m.kind]
+	m.name = "망령 · " + (Bestiary.NAMES[m.species] if m.get("species",0)>0 else NAMES[m.kind])
 	m.max_hp = 4
 	m.hp = 4
 	m.windup = 0.0
@@ -372,6 +374,9 @@ func _enemy_turn(m: Dictionary, delta: float) -> void:
 	var facing := offset.normalized()
 	var can_see: bool = city._has_path(m.pos,city.player)
 	var kind: int = m.kind
+	if m.get("species",0)>0:
+		Bestiary.turn(self,m,delta,d,facing,can_see)
+		return
 	if m.windup>0:
 		m.windup = maxf(0,m.windup-delta)
 		if m.windup==0:

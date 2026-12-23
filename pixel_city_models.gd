@@ -782,3 +782,278 @@ func _ash_regent(faces: Array[Dictionary]) -> void:
 		_gem(faces,Vector3(side*0.015,0.585,-0.112),Vector3(0.011,0.008,0.011),void_tint)
 		_rod(faces,Vector3(side*0.049,0.621,-0.071),Vector3(side*0.158,0.787,-0.083),
 			0.024,0.001,gold)
+
+
+# District creatures share one articulated mesh template per species.
+func creature_faces(species: int) -> Array[Dictionary]:
+	var faces: Array[Dictionary] = []
+	match species:
+		1: _crab(faces)
+		2: _prism(faces)
+		3: _hound(faces)
+		4: _kiln(faces)
+		5: _gargoyle(faces)
+	return faces
+
+
+func _crab(f: Array[Dictionary]) -> void:
+	var patina := Color("#467975")
+	var dark := Color("#273747")
+	var copper := Color("#cb754d")
+	var salt := Color("#ddd3ae")
+	var jade := Color("#65ebc9")
+	_rings(f,Vector2.ZERO,[Vector3(0.086,0.09,0.081),Vector3(0.14,0.161,0.138),
+		Vector3(0.208,0.187,0.154),Vector3(0.234,0.145,0.12)],dark,10)
+	_rings(f,Vector2.ZERO,[Vector3(0.201,0.196,0.158),Vector3(0.231,0.204,0.166),
+		Vector3(0.30,0.11,0.089),Vector3(0.32,0.063,0.045)],patina,10)
+	for i in 5:
+		var p := Vector3(0.073*sin(2.4*i),0.287,0.078*cos(2.4*i))
+		_rod(f,p,p+Vector3(0.014,0.047+0.022*(i%2),0.017),0.031,0.012,salt)
+	for s in [-1,1]:
+		var eye := Vector3(s*0.064,0.291,-0.138)
+		_rod(f,eye+Vector3(0,-0.068,0.011),eye,0.023,0.016,dark)
+		_gem(f,eye,Vector3(0.028,0.023,0.021),jade)
+		for i in 3:
+			var z := i*0.092-0.066
+			var hip := Vector3(s*0.115,0.141,z)
+			var knee := Vector3(s*(0.243+0.025*(i%2)),0.189,z*1.5)
+			var joint := "legs_a" if (i%2==0)==(s<0) else "legs_b"
+			var pivot := Vector3(0,0.144,0)
+			_rod(f,hip,knee,0.031,0.022,copper,joint,pivot)
+			_rod(f,knee,knee+Vector3(s*0.053,-0.186,z*0.37),0.031,0.007,patina,joint,pivot)
+		var arm := "left" if s<0 else "right"
+		var elbow := Vector3(0.119*s,0.182,-0.073)
+		var wrist := Vector3(0.242*s,0.186,-0.209)
+		var hand := Vector3(s*0.189,0.194,-0.299)
+		_rod(f,elbow,wrist,0.039,0.052,patina,arm,elbow)
+		_rod(f,wrist,hand,0.063,0.083,copper,arm,elbow)
+		for side in [-1,1]:
+			var knuckle := hand+Vector3(side*s*0.061,0.029,-0.056)
+			var tip := hand+Vector3(0,0.096,-0.132)
+			_rod(f,hand,knuckle,0.051,0.032,copper,arm,elbow)
+			_rod(f,knuckle,tip+Vector3(side*s*0.021,0,0),0.034,0.003,salt,arm,elbow)
+			_gem(f,knuckle+Vector3(side*s*0.008,0.014,-0.014),Vector3(0.014,0.015,0.009),jade,arm,elbow)
+
+
+func _prism(f: Array[Dictionary]) -> void:
+	var ice := Color("#9ad9ff")
+	var dark := Color("#21294a")
+	var sky := Color("#6b82be")
+	var silver := Color("#c3c2ce")
+	var core := Vector3(0,0.466,0)
+	_rod(f,core+Vector3.BACK*0.064,core,0.073,0.118,sky)
+	_rod(f,core,core+Vector3.FORWARD*0.063,0.118,0.09,dark)
+	_gem(f,core+Vector3.FORWARD*0.074,Vector3(0.062,0.073,0.031),ice,"eye",core)
+	_rod(f,core+Vector3.FORWARD*0.089,core+Vector3.FORWARD*0.114,0.027,0.014,dark,"eye",core)
+	for i in 8:
+		var dir := Vector3.UP.rotated(Vector3.BACK,TAU*i/8)
+		var mid := core+dir*0.193
+		var tip := core+dir*(0.308 if i%2==0 else 0.237)
+		_rod(f,core+dir*0.133,mid,0.004,0.053,sky,"ring",core)
+		_rod(f,mid,tip,0.053,0.002,silver,"ring",core)
+		_gem(f,mid+Vector3.FORWARD*0.052,Vector3(0.015,0.015,0.012),ice,"ring",core)
+	for s in [-1,1]:
+		var side := "left" if s<0 else "right"
+		var p := core+Vector3(0.253*s,-0.032,-0.121)
+		for j in [-1,1]:
+			_rod(f,p,p+Vector3(s*0.054,j*0.118,0.042),0.031,0.002,sky,side,p)
+		_gem(f,p,Vector3(0.032,0.077,0.052),ice,side,p)
+
+
+func _hound(f: Array[Dictionary]) -> void:
+	var bark := Color("#614047")
+	var coal := Color("#312432")
+	var fur := Color("#ae7962")
+	var red := Color("#ff5264")
+	var wood := Color("#b69665")
+	# Tapered ribcage, raised hackles and a bundle of living roots for a tail.
+	_rod(f,Vector3(0,0.278,-0.137),Vector3(0,0.24,0.05),0.102,0.065,bark)
+	_rod(f,Vector3(0,0.24,0.05),Vector3(0,0.255,0.202),0.065,0.084,fur)
+	var rump := Vector3(0,0.25,0.192)
+	_rod(f,rump,rump+Vector3(0,0.126,0.129),0.042,0.023,bark,"tail",rump)
+	_rod(f,rump+Vector3(0,0.126,0.129),rump+Vector3(0,0.093,0.235),0.023,0.003,wood,"tail",rump)
+	var neck := Vector3(0,0.305,-0.138)
+	var brow := Vector3(0,0.338,-0.237)
+	_rod(f,neck,brow,0.124,0.095,fur,"jaw",neck)
+	_rod(f,brow,brow+Vector3(0,-0.044,-0.123),0.079,0.036,coal,"jaw",neck)
+	for s in [-1,1]:
+		var muzzle := brow+Vector3(s*0.024,-0.044,-0.101)
+		_rod(f,brow+Vector3(s*0.068,0.044,-0.03),muzzle,0.022,0.012,fur,"jaw",neck)
+		_rod(f,brow+Vector3(s*0.049,0.023,0.01),brow+Vector3(s*0.079,0.102,0.049),0.039,0.003,coal,"jaw",neck)
+		_rod(f,muzzle,muzzle+Vector3(0,-0.015,-0.02),0.011,0.006,Color("#cabac1"),"jaw",neck)
+		_gem(f,brow+Vector3(s*0.049,0.01,-0.086),Vector3(0.031,0.018,0.022),red,"jaw",neck)
+		_rod(f,brow+Vector3(s*0.034,-0.041,-0.094),brow+Vector3(s*0.038,-0.099,-0.114),0.014,0.003,Color("#dec3ac"),"jaw",neck)
+		var fork := brow+Vector3(0.122*s,0.11,0.049)
+		_rod(f,brow+Vector3(s*0.05,0,0),fork,0.028,0.017,bark,"jaw",neck)
+		for i in [-1,1]:
+			_rod(f,fork,fork+Vector3(s*i*0.057,0.076,0.035*i),0.018,0.003,wood,"jaw",neck)
+		for i in 5:
+			var p := Vector3(s*0.043,0.333-i*0.011,-0.129+i*0.072)
+			_rod(f,p,p+Vector3(0.03*s,0.119-i*0.014,0.085),0.036,0.003,wood)
+			if i%2==0:
+				_gem(f,p+Vector3(0.029*s,0.045,0.013),Vector3(0.018,0.032,0.017),red)
+		for k in [-1,1]:
+			var hip := Vector3(s*0.068,0.253,0.017+k*0.147)
+			var joint := ("front" if k<0 else "back")+("L" if s<0 else "R")
+			var elbow := hip+Vector3(0,-0.11,-k*0.044)
+			var ankle := hip+Vector3(0,-0.222,0.019)
+			_rod(f,hip,elbow,0.051,0.027,bark,joint,hip)
+			_rod(f,elbow,ankle,0.027,0.018,fur,joint,hip)
+			_rod(f,ankle,ankle+Vector3(0,-0.013,-0.064),0.026,0.016,coal,joint,hip)
+
+
+func _kiln(f: Array[Dictionary]) -> void:
+	var rust := Color("#a36339")
+	var iron := Color("#37303a")
+	var steel := Color("#66505a")
+	var orange := Color("#ff752b")
+	var gold := Color("#ffce68")
+	_rings(f,Vector2.ZERO,[Vector3(0.094,0.139,0.184),Vector3(0.164,0.202,0.249),
+		Vector3(0.187,0.215,0.259)],iron,10)
+	_rings(f,Vector2.ZERO,[Vector3(0.182,0.224,0.27),Vector3(0.222,0.219,0.263)],rust,10)
+	_rings(f,Vector2.ZERO,[Vector3(0.216,0.202,0.251),Vector3(0.324,0.167,0.193),
+		Vector3(0.421,0.083,0.088)],steel,10)
+	for i in 10:
+		var theta := TAU*i/10
+		var edge := Vector3(sin(theta)*0.212,0.209,cos(theta)*0.253)
+		var rim := Vector3(sin(theta)*0.172,0.324,cos(theta)*0.194)
+		_rod(f,edge,rim,0.023,0.021,iron)
+		_rod(f,rim,Vector3(0,0.446,0),0.021,0.018,iron)
+		_gem(f,rim+Vector3(sin(theta)*0.021,0,cos(theta)*0.021),Vector3(0.016,0.021,0.015),orange)
+	var neck := Vector3(0,0.225,-0.168)
+	var maw := Vector3(0,0.212,-0.322)
+	_rod(f,neck,maw,0.068,0.101,iron,"head",neck)
+	_rod(f,maw,maw+Vector3.FORWARD*0.026,0.109,0.092,rust,"head",neck)
+	_gem(f,maw+Vector3.FORWARD*0.027,Vector3(0.068,0.071,0.032),orange,"head",neck)
+	for i in [-1,0,1]:
+		var p := maw+Vector3(0.034*i,0,-0.055)
+		_rod(f,p+Vector3.UP*0.079,p+Vector3.DOWN*0.079,0.009,0.009,iron,"head",neck)
+	for s in [-1,1]:
+		var eye := maw+Vector3(0.065*s,0.086,-0.006)
+		_rod(f,eye+Vector3(0,-0.061,0.092),eye,0.066,0.036,steel,"head",neck)
+		_gem(f,eye+Vector3.FORWARD*0.027,Vector3(0.029,0.016,0.018),gold,"head",neck)
+		var pipe := Vector3(0.076*s,0.332,0.095)
+		var top := pipe+Vector3(s*0.043,0.162,0.028)
+		_rod(f,pipe,top,0.056,0.041,iron)
+		_rod(f,top-Vector3.UP*0.021,top,0.054,0.052,rust)
+		_gem(f,top,Vector3(0.035,0.034,0.032),orange)
+		for k in [-1,1]:
+			var joint := ("front" if k<0 else "back")+("L" if s<0 else "R")
+			var hip := Vector3(s*0.134,0.178,k*0.116)
+			var foot := hip+Vector3(s*0.058,-0.146,k*0.024)
+			_rod(f,hip,foot,0.063,0.053,steel,joint,hip)
+			_rod(f,foot+Vector3.UP*0.041,foot,0.066,0.07,rust,joint,hip)
+			for i in [-1,0,1]:
+				var toe := foot+Vector3(0.034*i,0,-0.028)
+				_rod(f,toe,toe+Vector3(0,-0.029,-0.067),0.022,0.004,iron,joint,hip)
+
+
+func _gargoyle(f: Array[Dictionary]) -> void:
+	var obsidian := Color("#30303f")
+	var stone := Color("#69657b")
+	var leather := Color("#512f54")
+	var gold := Color("#d3a35d")
+	var light := Color("#e197f9")
+	_rings(f,Vector2.ZERO,[Vector3(0.168,0.049,0.055),Vector3(0.286,0.072,0.077),
+		Vector3(0.372,0.125,0.089),Vector3(0.411,0.088,0.074)],obsidian,7)
+	_rod(f,Vector3(0,0.403,-0.059),Vector3(0,0.466,-0.122),0.087,0.071,stone)
+	_rod(f,Vector3(0,0.453,-0.111),Vector3(0,0.418,-0.211),0.062,0.006,gold)
+	_gem(f,Vector3(0,0.334,-0.087),Vector3(0.029,0.043,0.017),light)
+	for s in [-1,1]:
+		var horn := Vector3(s*0.051,0.476,-0.103)
+		_rod(f,horn,horn+Vector3(s*0.079,0.125,0.087),0.037,0.003,gold)
+		_gem(f,Vector3(s*0.031,0.463,-0.152),Vector3(0.024,0.011,0.014),light)
+		for i in 3:
+			var p := Vector3(s*0.014,0.308+i*0.026,-0.078)
+			_rod(f,p,Vector3(s*(0.082+i*0.02),p.y+0.046,-0.044),0.008,0.017,stone)
+		var limb := "left" if s<0 else "right"
+		var shoulder := Vector3(0.094*s,0.369,0.014)
+		var wrist := Vector3(s*0.196,0.209,-0.144)
+		var elbow := Vector3(s*0.19,0.249,0.021)
+		_rod(f,shoulder,elbow,0.041,0.031,stone,limb,shoulder)
+		_rod(f,elbow,wrist,0.029,0.023,obsidian,limb,shoulder)
+		for i in [-1,0,1]:
+			var finger := wrist+Vector3(s*i*0.043,0.004,-0.075)
+			_rod(f,wrist,finger,0.018,0.013,stone,limb,shoulder)
+			_rod(f,finger,finger+Vector3(-s*i*0.02,-0.046,-0.039),0.013,0.002,gold,limb,shoulder)
+		var hip := Vector3(s*0.047,0.223,0)
+		var knee := Vector3(s*0.088,0.147,-0.072)
+		var leg := limb+"_leg"
+		_rod(f,hip,knee,0.055,0.043,stone,leg,hip)
+		_rod(f,knee,hip+Vector3(s*0.059,-0.152,0.116),0.033,0.019,obsidian,leg,hip)
+		_rod(f,hip+Vector3(s*0.059,-0.152,0.116),hip+Vector3(s*0.035,-0.216,0.024),0.02,0.004,gold,leg,hip)
+		# Raked, scalloped wings. Each finger supports a thin membrane.
+		var wing := limb+"_wing"
+		var pivot := Vector3(s*0.073,0.37,0.06)
+		var peak := Vector3(s*0.29,0.614,0.129)
+		_rod(f,pivot,peak,0.037,0.019,stone,wing,pivot)
+		_rod(f,peak,peak+Vector3(s*0.033,0.083,-0.041),0.023,0.002,gold,wing,pivot)
+		var prior := pivot
+		for j in 4:
+			var ray := Vector3(s*(0.144+j*0.127),0.195+j*0.064,0.21)
+			var fold := prior.lerp(ray,0.5)+Vector3(0,0.065,0.047)
+			for trio in [[prior,fold,peak],[fold,ray,peak]]:
+				_face(f,trio,leather,false,wing,pivot)
+				trio.reverse()
+				_face(f,trio,leather,false,wing,pivot)
+			_rod(f,peak,ray,0.014,0.004,stone,wing,pivot)
+			_rod(f,ray,ray+Vector3(0.009*s,-0.053,0.019),0.011,0.001,gold,wing,pivot)
+			prior = ray
+
+
+# Back ornaments unfold at the second phase. All six share a pivot behind
+# the shoulders. Their tips stay clear of the weapon hand and the attack cue.
+func ascended_faces(style: int) -> Array[Dictionary]:
+	var f: Array[Dictionary] = []
+	var glow: Color = [Color("#6cf6ba"),Color("#62e6da"),Color("#92d9ff"),
+		Color("#ff5571"),Color("#ff9b38"),Color("#c788ff")][style]
+	var rim: Color = [Color("#9bb69f"),Color("#7e9999"),Color("#a6bce8"),
+		Color("#527449"),Color("#c84120"),Color("#ffcd70")][style]
+	if style in [0,5]:
+		var radius := 0.371 if style==5 else 0.282
+		for i in 24:
+			var ray := Vector3.UP.rotated(Vector3.BACK,TAU*i/24)
+			var next := Vector3.UP.rotated(Vector3.BACK,TAU*(i+1)/24)
+			_rod(f,ray*radius,next*radius,0.009,0.008,rim)
+			if i%2==0:
+				_rod(f,ray*(radius-0.023),ray*(radius+(0.122 if i%6==0 else 0.069)),0.027,0.002,rim)
+				_gem(f,ray*radius+Vector3.FORWARD*0.021,Vector3(0.017,0.021,0.011),glow)
+		return f
+	for s in [-1,1]:
+		match style:
+			1:
+				for i in 13:
+					var point := Vector3((0.044+0.029*i)*s,-0.12+0.0054*(i-4)*(i-4),0)
+					if i%2==0:
+						for j in 6:
+							var dir := Vector3.UP.rotated(Vector3.BACK,TAU*j/6)
+							var other := Vector3.UP.rotated(Vector3.BACK,TAU*(j+1)/6)
+							_rod(f,point+dir*0.038,point+other*0.038,0.009,0.009,rim)
+					else:
+						_gem(f,point,Vector3(0.014,0.037,0.022),glow)
+			2:
+				for i in 6:
+					var p := Vector3(0.16*s,-0.095,0)
+					var blade := Vector3((0.22+0.061*i)*s,0.365-0.108*i,0.014)
+					_rod(f,p,p.lerp(blade,0.62),0.007,0.037,rim)
+					_rod(f,p.lerp(blade,0.62),blade,0.038,0.002,rim)
+					_gem(f,blade,Vector3(0.019,0.043,0.024),glow)
+			3:
+				var stem := Vector3(s*0.116,-0.165,0)
+				for i in 6:
+					var bud := Vector3(s*(0.183+0.039*i),-0.182+0.092*i,0)
+					_rod(f,stem,bud,0.018,0.015,rim)
+					_rod(f,bud,bud+Vector3(-0.089*s,0.033,-0.01),0.02,0.002,rim)
+					if i%2:
+						for j in 5:
+							var petal := Vector3.UP.rotated(Vector3.BACK,TAU*j/5)*0.064
+							_rod(f,bud,bud+petal,0.023,0.028,Color("#c23654"))
+						_gem(f,bud+Vector3.FORWARD*0.026,Vector3(0.032,0.046,0.012),glow)
+					stem = bud
+			4:
+				for i in 7:
+					var base := Vector3(s*(0.029+i*0.027),-0.165-i*0.009,0.028)
+					var tip := base+Vector3(s*(0.112+0.014*i),0.265+(i%3)*0.112,0)
+					_rod(f,base,tip,0.056,0.001,rim)
+					_gem(f,tip+Vector3(0,-0.086,-0.034),Vector3(0.026,0.109,0.031),glow)
+	return f

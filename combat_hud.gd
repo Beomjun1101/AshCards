@@ -101,7 +101,7 @@ func _heart(x: int, y: int, full: bool) -> void:
 func _vitals() -> void:
 	var count: int = city.PLAYER_MAX_HP
 	for i in count:
-		_heart(11+i*14,11,i<city.player_hp)
+		_heart(11+i*(12 if count>8 else 14),11,i<city.player_hp)
 	_rect(12,28,8,9,INK)
 	_rect(11,29,10,7,INK)
 	_rect(13,29,6,7,BROWN)
@@ -124,7 +124,7 @@ func _banner() -> void:
 	for member in fight.members:
 		if member.hp>0:
 			alive += 1
-	var title: String = fight.title
+	var title: String = fight.title + fight.arts.phase_label()
 	var left := 240 - ceili((_width(title)+48)/2.0)
 	var span := 480-left*2
 	_rect(left,7,span,18,SMOKE)
@@ -240,6 +240,7 @@ func _mark_enemy(index: int, selected: bool, sides: Array) -> void:
 		label = "기절"
 	elif readying:
 		label = "조준" if m.kind==4 else ("주문" if m.ranged else "공격")
+		label = m.get("tell",label)
 		if m.kind==2 and city.fight.chanting:
 			label = "망자 소환"
 		if not m.ranged and m.windup<=0.24 and city.fight.dodge_cd<=0.0:
@@ -390,7 +391,21 @@ func _orb(orb: Dictionary) -> void:
 	var d: float = city.render_player.distance_to(pos)
 	var r := clampi(roundi(city.street.focal*0.054/maxf(0.1,d)),3,18)
 	var dir: Vector2 = orb.direction
+	var species: int = orb.get("species",0)
 	var glow := Color("#47deb34a")
+	var rim := Color("#1a8c81")
+	var core := Color("#71f7d3")
+	var fleck := Color("#bbfff4")
+	if species==2:
+		glow = Color("#79caff4a")
+		rim = Color("#525fc8")
+		core = Color("#80dfff")
+		fleck = Color("#e7f7ff")
+	elif species==4:
+		glow = Color("#fc8c374a")
+		rim = Color("#b53f26")
+		core = Color("#ffb240")
+		fleck = Color("#ffdb8a")
 	for i in range(6,0,-1):
 		var tail := _screen(pos-dir*i*0.046,0.417+sin(i*0.6+_ticks*9)*0.012)
 		if not tail.is_finite():
@@ -400,13 +415,13 @@ func _orb(orb: Dictionary) -> void:
 	for i in range(-r,r+1):
 		var w := roundf(sqrt(r*r-i*i))
 		_rect(p.x-w-2,p.y+i,2*w+5,1,glow)
-		_rect(p.x-w,p.y+i,2*w+1,1,Color("#1a8c81"))
+		_rect(p.x-w,p.y+i,2*w+1,1,rim)
 		var inner := floorf(w*0.68)
-		_rect(p.x-inner,p.y+roundf(i*0.64),2*inner+1,1,Color("#71f7d3"))
+		_rect(p.x-inner,p.y+roundf(i*0.64),2*inner+1,1,core)
 	for i in 7:
 		var phase := _ticks*3.5+i*TAU/7.0
 		var ember := p + (Vector2.from_angle(phase)*(r+3+2*sin(phase*4))).round()
-		_rect(ember.x,ember.y,2,2,Color("#bbfff4"))
+		_rect(ember.x,ember.y,2,2,fleck)
 	_rect(p.x-r,p.y-1,2*r+1,2,PAPER)
 	_rect(p.x-1,p.y-r,2,2*r+1,PAPER)
 

@@ -75,6 +75,9 @@ func build(world: Node2D, heights: Array, material: ShaderMaterial) -> void:
 				var flip := -1.0 if (lot & 4) else 1.0
 				var rise := 0.97 + (lot >> 5) % 9 * 0.013
 				var key := Vector4i(style + 100 * detail, roundi(setback * 100), roundi(width * 100), roundi(shift * flip * 200))
+				# Leave the vault arch clear of the usual stalls and hanging signs.
+				if cell==world.hall.facade and Vector2(dir)==world.hall.normal:
+					key.x = 206  # plain masonry, variation 2
 				if not groups.has(key):
 					groups[key] = []
 				groups[key].append(Transform3D(Basis(right * flip, Vector3.UP * rise, normal), center))
