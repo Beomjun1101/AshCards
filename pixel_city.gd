@@ -529,7 +529,7 @@ func _build_hud() -> void:
 	layer.add_child(crosshair)
 	var controls := Label.new()
 	controls.add_theme_font_override("font", HUD_FONT)
-	controls.position = Vector2(263, 10)
+	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	controls.add_theme_font_size_override("font_size", 11)
 	controls.add_theme_color_override("font_shadow_color", Color("#242328"))
 	controls.add_theme_constant_override("shadow_offset_y", 1)
@@ -537,6 +537,7 @@ func _build_hud() -> void:
 	if OS.has_feature("web"):
 		controls.text += "\n시점   클릭 후 마우스 · 드래그 · Q/E"
 	layer.add_child(controls)
+	controls.position = Vector2(468.0 - controls.get_combined_minimum_size().x, 10)
 
 
 func _update_screen() -> void:

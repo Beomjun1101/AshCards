@@ -15,6 +15,10 @@ func _run() -> void:
 	root.add_child(city)
 	await physics_frame
 	assert(city is Node2D and city.find_children("*", "Node3D", true, false).is_empty())
+	for label in city.status.get_parent().get_children():
+		if label is Label:
+			assert(label.get_rect().end.x <= 469.0)
+			assert(label.get_theme_font("font").has_char("이".unicode_at(0)))
 	assert(city.loadout.card_at(0).title == "타오르는 빛")
 	assert(city.street.get_parent().size == Vector2i(320, 180))
 	assert(city.street.WALL_HEIGHTS[0] > city.street.EYE_HEIGHT * 4.0)
