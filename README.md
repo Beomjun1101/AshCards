@@ -2,7 +2,11 @@
 
 잿빛 안개에 잠긴 도시를 탐험하는 1인칭 픽셀 RPG입니다. 한 번 쓴 카드는 계속 사용할 수 있습니다. 현재 플레이 가능한 카드 **타오르는 빛**은 탐험 중에는 주변을 밝히고 전투 중에는 적에게 화염구를 발사합니다.
 
-## 실행
+## [브라우저에서 플레이](https://beomjun1101.github.io/AshCards/)
+
+PC에서 화면을 클릭하면 마우스로 시점을 돌릴 수 있습니다. 마우스가 풀리면 다시 클릭하세요. 키보드와 마우스가 필요합니다.
+
+## Godot으로 실행
 
 Godot 4.6.1에서 `project.godot`을 열고 리소스 가져오기가 끝나면 F5를 누르세요.
 
@@ -33,3 +37,9 @@ godot --headless --fixed-fps 60 --quit-after 500 --script res://tests/gameplay.g
 ```sh
 godot --disable-vsync --script res://tests/frame_bench.gd
 ```
+
+
+## 사용한 소프트웨어와 글꼴
+
+- [Godot Engine](https://godotengine.org/license/) · MIT
+- [Galmuri11](https://github.com/quiple/galmuri) · [SIL Open Font License 1.1](art/fonts/Galmuri-OFL.txt)

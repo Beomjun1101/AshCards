@@ -1,0 +1,65 @@
+name: Publish AshCards
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.6.1 and web templates
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          release=https://github.com/godotengine/godot/releases/download/4.6.1-stable/Godot_v4.6.1-stable
+          curl --retry 3 -fsSL "${release}_linux.x86_64.zip" -o editor.zip
+          curl --retry 3 -fsSL "${release}_export_templates.tpz" -o templates.tpz
+          echo "cecd0cb6b55e931318a9d7237dc4197d69ea914966787a454808523626e2789f  editor.zip" | sha256sum -c -
+          echo "e6d372afd4fdfaae9571eb5e3568afcd96ce6db9a569244034154faf0ac69875  templates.tpz" | sha256sum -c -
+          unzip -q editor.zip
+          install -m 755 Godot_v4.6.1-stable_linux.x86_64 "$RUNNER_TEMP/godot"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          dest="$HOME/.local/share/godot/export_templates/4.6.1.stable"
+          mkdir -p "$dest"
+          unzip -jq templates.tpz 'templates/web*.zip' -d "$dest"
+      - name: Test and export
+        run: |
+          set -euo pipefail
+          godot --headless --editor --import
+          for test in architecture gameplay; do
+            log="$RUNNER_TEMP/$test.log"
+            godot --headless --fixed-fps 60 --quit-after 500 --script "res://tests/$test.gd" 2>&1 | tee "$log"
+            grep -q '^PASS:' "$log"
+            if grep -q 'ERROR:' "$log"; then exit 1; fi
+          done
+          mkdir -p build/web
+          godot --headless --export-release Web build/web/index.html
+          for ext in html js wasm pck; do test -s "build/web/index.$ext"; done
+          cp art/fonts/Galmuri-OFL.txt build/web/
+          curl --retry 3 -fsSL https://raw.githubusercontent.com/godotengine/godot/4.6.1-stable/LICENSE.txt -o build/web/Godot-license.txt
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

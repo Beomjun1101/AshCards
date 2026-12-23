@@ -1,5 +1,6 @@
 extends Node2D
 
+const HUD_FONT = preload("res://art/fonts/Galmuri11.ttf")
 const CardData = preload("res://cards/card_data.gd")
 const CardLoadout = preload("res://cards/card_loadout.gd")
 const FireLightCard = preload("res://cards/fire_light_card.gd")
@@ -99,7 +100,8 @@ func _ready() -> void:
 	add_child(view_panel)
 	_build_hud()
 	_update_screen()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if not OS.has_feature("web"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -501,6 +503,7 @@ func _build_hud() -> void:
 	layer.transform = Transform2D(0.0, Vector2.ONE * (4.0 / 3.0), 0.0, Vector2.ZERO)
 	add_child(layer)
 	status = Label.new()
+	status.add_theme_font_override("font", HUD_FONT)
 	status.position = Vector2(12, 10)
 	status.add_theme_font_size_override("font_size", 11)
 	status.add_theme_color_override("font_shadow_color", Color("#242328"))
@@ -519,11 +522,13 @@ func _build_hud() -> void:
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(crosshair)
 	var controls := Label.new()
-	controls.position = Vector2(275, 12)
-	controls.add_theme_font_size_override("font_size", 9)
+	controls.position = Vector2(263, 10)
+	controls.add_theme_font_size_override("font_size", 11)
 	controls.add_theme_color_override("font_shadow_color", Color("#242328"))
 	controls.add_theme_constant_override("shadow_offset_y", 1)
-	controls.text = "WASD 이동   Shift 질주   ESC 커서"
+	controls.text = "WASD 이동   Shift 질주   1 카드   Esc 커서"
+	if OS.has_feature("web"):
+		controls.text += "\n화면 클릭으로 시점 조작"
 	layer.add_child(controls)
 
 
