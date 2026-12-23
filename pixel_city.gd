@@ -10,7 +10,6 @@ const CardLibrary = preload("res://cards/card_library.gd")
 const CardArm = preload("res://cards/card_arm.gd")
 const StreetView = preload("res://pixel_street_view.gd")
 const FIREBALL = preload("res://art/pixel_city/fireball.png")
-const IMPACT = preload("res://art/pixel_city/fire_impact.png")
 const SPARK = preload("res://art/pixel_city/fire_spark.png")
 const OuterMaps = preload("res://outer_maps.gd")
 var chapter := 0
@@ -40,7 +39,6 @@ var path_hint := PackedVector2Array()
 var PLAYER_MAX_HP: int:
 	get: return (7 if 1 in gifts else 5)+gear[1]
 const ENEMY_MAX_HP := 6
-const IMPACT_TIME := 0.32
 var EXIT := Vector2(42.5, 4.6)
 const Combat = preload("res://combat.gd")
 var encounters: Array = Combat.WAVES
@@ -139,6 +137,13 @@ var light_time := 0.0
 var max_light_time := 1.0
 var light_rise := 0.0
 var fire_effect := 0.0
+var splash_points := PackedVector2Array()
+var impact_duration := 0.0
+var impact_card: CardData
+var explore_card: CardData
+var explore_fx := 0.0
+var explore_duration := 0.0
+var explore_at := Vector2.ZERO
 var fire_impact := Vector2.ZERO
 var shot_origin := Vector2.ZERO
 var shot_target := Vector2.ZERO
@@ -407,6 +412,7 @@ func _tick_timers(delta: float) -> void:
 	light_time = maxf(0.0, light_time - delta)
 	light_rise = move_toward(light_rise, 1.0 if light_time > 0.0 else 0.0, delta * 5.8)
 	fire_effect = maxf(0.0, fire_effect - delta)
+	explore_fx = maxf(0.0, explore_fx - delta)
 
 
 func _physics_process(delta: float) -> void:
@@ -543,6 +549,7 @@ func _release_card() -> void:
 			field.tell("적을 바라보세요 · Tab 대상 전환",1.1)
 			return
 	var targeting := in_combat and enemy_hp>0
+	card_arm.combat_cast = targeting
 	if not targeting:
 		if cast_card.explore.size()==1:
 			cooldowns[active_cast_slot] = 0.0
@@ -553,6 +560,10 @@ func _release_card() -> void:
 		if hall.inside:
 			hall.attune(self)
 		field.run(cast_card.explore,cast_card.rank,false)
+		explore_card = cast_card
+		explore_duration = 0.74+0.09*cast_card.rank
+		explore_fx = explore_duration
+		explore_at = player+Vector2.UP.rotated(angle)*1.45
 		return
 	if not practice_id:
 		loot.lessons |= mentor.ATTACK
@@ -582,7 +593,10 @@ func _release_card() -> void:
 
 func _hit_enemy(at: Vector2) -> void:
 	fire_impact = at
-	fire_effect = IMPACT_TIME
+	impact_card = shot_card
+	splash_points.clear()
+	impact_duration = 0.63+0.085*shot_card.rank
+	fire_effect = impact_duration
 	field.tell(shot_card.battle[0],1.5)
 	var plan := shot_card.battle
 	sound.spell(plan)
@@ -603,6 +617,7 @@ func _hit_enemy(at: Vector2) -> void:
 				continue
 			if plan.has("freeze") or plan.has("stasis"):
 				m.stun = maxf(m.stun,1.35)
+			splash_points.append(m.pos)
 			var empowered := 8 in gifts and (fiery_shot or plan.has("storm") or plan.has("shock"))
 			_damage_enemy(maxi(1,floori(shot_damage*(0.9 if empowered else 0.5))),i)
 
@@ -768,7 +783,7 @@ func trace(at: Vector2, ray: Vector2) -> Vector4:
 
 func visible_sprites() -> Array[Dictionary]:
 	var props: Array[Dictionary] = []
-	if shot_duration > 0.0:
+	if shot_duration > 0.0 and shot_card and shot_card.catalog_id==1:
 		_draw_fire_trail(props)
 	if strike_time>0.0:
 		var t := 1.0-strike_time/0.135
@@ -778,16 +793,11 @@ func visible_sprites() -> Array[Dictionary]:
 				"image":SPARK, "tint":Color("#a4d6ff").lerp(Color.WHITE,1.0-j*0.11),
 				"height":0.065-j*0.005,"elevation":lerpf(0.395,0.35,phase),
 				"opacity":(1.0-t)*(1.0-j*0.10)})
-	if fire_effect > 0.0:
-		_draw_fire_impact(props)
 	return props
 
 
 func _draw_fire_trail(props: Array[Dictionary]) -> void:
 	var t := clampf((shot_age + render_fraction) / shot_duration, 0.0, 1.0)
-	if not fiery_shot:
-		FX.trail(self,props,t)
-		return
 	for step in 6:
 		var path := t - step * 0.115
 		if path < 0.0:
@@ -798,24 +808,6 @@ func _draw_fire_trail(props: Array[Dictionary]) -> void:
 			"image": FIREBALL if step == 0 else SPARK, "emissive": true, "tint": shot_tint,
 			"height": 0.123 if step == 0 else 0.057 - step * 0.008, "elevation": lift,
 			"opacity": 1.0 - float(step) * 0.13})
-
-
-func _draw_fire_impact(props: Array[Dictionary]) -> void:
-	var t := clampf(1.0 - (fire_effect - render_fraction) / IMPACT_TIME, 0.0, 1.0)
-	if not fiery_shot:
-		FX.impact(self,props,t)
-		return
-	props.append({"position": fire_impact, "image": IMPACT, "emissive": true, "tint": shot_tint,
-		"height": lerpf(0.22, 0.48, 1.0 - pow(1.0 - t, 3.0)), "elevation": 0.15,
-		"opacity": pow(1.0 - t, 1.6)})
-	var count := 9+shot_card.rank+shot_card.catalog_id%3
-	for index in count:
-		var direction := Vector2.from_angle(index * TAU / count + shot_card.catalog_id*0.22)
-		var speed := 0.26 + float(index % 4) * 0.10
-		var lift := 0.30 + sin(t * PI * 0.85) * (0.10 + float(index % 3) * 0.05)
-		props.append({"position": fire_impact + direction * speed * t, "image": SPARK,
-			"emissive": true, "tint": shot_tint, "height": 0.04 + (1.0 - t) * 0.022, "elevation": lift,
-			"opacity": (1.0 - t) * 0.95})
 
 
 func _block(x: int, y: int, width: int, depth: int, type: int) -> void:
@@ -1228,6 +1220,8 @@ func _shop_changed() -> void:
 
 
 func _reset_watch(index: int) -> void:
+	explore_fx = 0.0
+	fire_effect = 0.0
 	fight.begin(self,index)
 	render_enemy = enemy
 	strike_time = 0.0

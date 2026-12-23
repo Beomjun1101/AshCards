@@ -176,6 +176,7 @@ func _check_casts() -> void:
 		city._release_card()
 		assert(city.shot_card==card and (city.shot_duration==0.0)==card.battle.has("instant"))
 		city._update_projectile(0.5)
+		assert(city.impact_card==card and city.fire_effect>0.0)
 		assert(city.enemy_hp<=24-card.power,"No impact from card %d" % id)
 		assert(city.loadout.card_at(0)==card and city.cooldowns[0]>0.0)
 		for plan in [card.explore,card.battle]:

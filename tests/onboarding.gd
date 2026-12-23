@@ -45,16 +45,7 @@ func _spells() -> void:
 		var card = city.library.by_id(id)
 		var style: int = city.Links.style(card.battle)
 		families[style>>1].append(card)
-		if styles.has(style):
-			continue
 		styles[style] = true
-		var parts: Array[Dictionary] = []
-		city.shot_card = card
-		city.FX.trail(city,parts,0.52)
-		assert(parts.size()>0 and parts[0].image==city.FX.icon(style))
-		parts.clear()
-		city.FX.impact(city,parts,0.42)
-		assert(parts.size()>=9 and parts[0].image==city.FX.icon(style))
 	assert(styles.size()==8)
 	for i in 4:
 		city.links.clear()
@@ -139,6 +130,17 @@ func _run() -> void:
 	_key(KEY_1)
 	assert(city.loadout.card_at(0).catalog_id==pick)
 	_key(KEY_ESCAPE)
+	_key(KEY_C)
+	_key(KEY_SPACE)
+	assert(city.codex.preview)
+	city.codex.open_at(207)
+	_key(KEY_TAB)
+	assert(not city.codex.battle)
+	city.codex.open_at(64)
+	assert(city.codex.battle)
+	_key(KEY_SPACE)
+	assert(not city.codex.preview)
+	_key(KEY_C)
 	_spells()
-	print("PASS: street cleanup, v4 save, tutorial, swapping, draft, four combos, eight spell families")
+	print("PASS: street cleanup, v4 save, tutorial, swapping, draft, four combos, eight deck styles")
 	quit()

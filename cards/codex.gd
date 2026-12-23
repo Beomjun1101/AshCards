@@ -2,6 +2,7 @@ extends Control
 
 signal practice(id: int)
 
+const FX = preload("res://cards/spell_fx.gd")
 const Ranks = preload("res://cards/card_ranks.gd")
 const Glossary = preload("res://cards/glossary.gd")
 const CHAPTERS := [1, 201, 276, 306, 321]
@@ -18,6 +19,9 @@ var _font: Font
 var _card: Resource
 var _id := 1
 var _details := false
+var preview := false
+var elapsed := 0.0
+var battle := true
 
 
 func setup(library: RefCounted, font: Font, loot: RefCounted) -> void:
@@ -34,8 +38,12 @@ func setup(library: RefCounted, font: Font, loot: RefCounted) -> void:
 func open_at(id: int) -> void:
 	if not visible:
 		_details = false
+		preview = false
+	elapsed = 0.0
 	_id = wrapi(id, 1, COUNT + 1)
 	_card = _library.by_id(_id)
+	if _card.explore.size()==1:
+		battle = true
 	show()
 	queue_redraw()
 
@@ -55,8 +63,17 @@ func handle_key(key: Key) -> void:
 			open_at(_id - 10)
 		KEY_PAGEDOWN:
 			open_at(_id + 10)
+		KEY_SPACE:
+			preview = not preview
+			elapsed = 0.0
+			queue_redraw()
 		KEY_TAB:
-			_details = not _details
+			if preview:
+				if _card.explore.size()>1:
+					battle = not battle
+				elapsed = 0.0
+			else:
+				_details = not _details
 			queue_redraw()
 		KEY_T:
 			practice.emit(_id)
@@ -108,6 +125,9 @@ func _draw() -> void:
 	_text(125, 39, "/ 330", Color("#aba696"))
 	_text(25, 255, "좌우  한 장씩      PgUp / PgDn  열 장씩      1 ~ 5  등급", Color("#beb9ac"))
 	_text(375, 255, "C / Esc  닫기", PAPER)
+	if preview:
+		_preview(tone)
+		return
 	if _details:
 		_draw_details(tone)
 		return
@@ -144,7 +164,7 @@ func _draw() -> void:
 	draw_rect(Rect2(192, 196, 249, 23), Color("#38322b"))
 	_rule(192, 196, 249, PATINA)
 	_rule(192, 218, 249, PATINA)
-	_text(252, 211, "T    이 카드로 연습하기", PAPER)
+	_text(210,211,"Space   이펙트 미리보기      T   연습",PAPER)
 
 
 func _source() -> String:
@@ -214,3 +234,28 @@ func _draw_plan(y: int, step: int, mode: String, label: String, lines: Array, to
 		y += step
 		_text(191, y, row[0], tone)
 		_text(206, y, row[1], Color("#ccc8bb"))
+
+
+func _process(delta: float) -> void:
+	if visible and preview:
+		elapsed = fmod(elapsed+delta,1.85)
+		queue_redraw()
+
+
+func _preview(tone: Color) -> void:
+	draw_texture_rect(_card.face_art,Rect2(49,50,88,144),false)
+	_text(36,217,"Space  설명으로",BRASS)
+	var plan: Array = _card.battle if battle else _card.explore
+	_text(191,42,_card.title,PAPER,16)
+	_text(191,62,("전투   " if battle else "탐험   ")+plan[0],tone)
+	draw_rect(Rect2(186,72,260,120),GUTTER)
+	var target := Vector2(316,135)
+	var delay := 0.29 if battle and not plan.has("instant") else 0.0
+	var duration: float = (0.63+0.085*_card.rank) if battle else (0.74+0.09*_card.rank)
+	if elapsed<delay:
+		var t := elapsed/delay
+		FX.flight(self,_card,Vector2(396,157).lerp(target,t),t,0.93)
+	else:
+		FX.play(self,_card,battle,target,1.05,(elapsed-delay)/duration)
+	_text(191,214,"Tab   전투 / 탐험 전환" if _card.explore.size()>1 else "전투 전용",BRASS)
+	_text(384,214,"T   연습",PAPER)

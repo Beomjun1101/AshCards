@@ -170,6 +170,7 @@ func _arrive(c: Node) -> void:
 	c.route_start = Vector2i(-1,-1)
 	c.path_hint.clear()
 	c.fire_effect = 0.0
+	c.explore_fx = 0.0
 	c.shot_duration = 0.0
 	c.strike_time = 0.0
 	c.in_combat = false

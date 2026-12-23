@@ -132,7 +132,7 @@ func update_view(at: Vector2, angle: float, fov: float, vertical_offset: float, 
 
 
 func _draw() -> void:
-	# Only the short-lived spell particles are drawn over the 3D scene.
+	world.FX.street(self)
 	var ordered: Array[Dictionary] = world.visible_sprites()
 	if ordered.is_empty():
 		return

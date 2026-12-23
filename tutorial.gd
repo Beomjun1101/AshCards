@@ -34,9 +34,9 @@ func lesson() -> Array:
 		return []
 	if city.in_combat:
 		if not steps & ATTACK:
-			return ["첫 전투","적을 조준하고 1~5로 장착한 카드를 사용하세요."]
+			return ["첫 전투","적 조준 후 1~5 카드 사용"]
 		if recap>0 or (city.chapter==0 and city.fight.wave<2):
-			return ["공격과 회피","J 꾹 눌러 공격   ·   맞기 직전 방향키 + Space 회피"]
+			return ["공격과 회피","J 연사   ·   이동 + Space 회피"]
 		return []
 	if city.chapter_delay>0 or city.active_cast_slot>=0:
 		return []
@@ -75,15 +75,17 @@ func _draw() -> void:
 		var slots := Links.partners(city,chain.last,true)
 		if slots:
 			var style := Links.style(chain.last.battle)
-			_panel("연계 가능   ·   %.1f초" % chain.remaining,"%s번으로 이어 쓰기   ·   %s" % [slots,Links.BONUSES[style>>1]],Links.COLORS[style])
+			_panel("연계 가능   ·   %.1f초" % chain.remaining,"%s번   ·   %s" % [slots,Links.BONUSES[style>>1]],Links.COLORS[style])
 			return
+	if city.fire_effect>0 or city.explore_fx>0 or city.active_cast_slot>=0:
+		return
 	var hint := lesson()
 	if hint:
 		_panel(hint[0]+"     ·     T 접기",hint[1],Color("#e6bf82"))
 
 
 func _panel(title: String, line: String, accent: Color) -> void:
-	var width := clampf(font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x+20,194,317)
+	var width := clampf(font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x+20,158,317)
 	draw_rect(Rect2(12,149,width,39),Color("#101218ec"))
 	draw_rect(Rect2(12,149,2,39),accent)
 	draw_string(font,Vector2(21,164),title,HORIZONTAL_ALIGNMENT_LEFT,-1,11,accent)

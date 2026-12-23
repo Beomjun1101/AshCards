@@ -10,7 +10,7 @@
 
 구시가에서 **1·3·5번째 전투**가 끝나면 **K**로 커먼 후보 세 장을 보고 한 장을 고릅니다. 세 후보는 서로 다른 계열이며, 첫 후보는 보상을 만들 때 장착한 카드와 연계됩니다. **좌우**로 이동하고 **Q**로 각 자리에 넣었을 때의 기본 피해와 연계 조합 수를 비교하세요. **Tab**으로 전투와 탐험 효과를 읽고 **Enter**를 두 번 눌러 확정합니다. **Esc**로 미루면 덱 화면의 **F**로 다시 볼 수 있습니다.
 
-전투 중 같은 계열의 **서로 다른 두 카드**를 4초 안에 이어 쓰세요. 같은 속성 두 장도 가능합니다. 화면에 다음 카드 번호와 남은 시간이 표시됩니다. 카드 시전 연출은 행동에 맞춰 여덟 가지로 나뉩니다.
+전투 중 같은 계열의 **서로 다른 두 카드**를 4초 안에 이어 쓰세요. 같은 속성 두 장도 가능합니다. 화면에 다음 카드 번호와 남은 시간이 표시됩니다. 연계 속성과 별개로 카드마다 고유한 시전 연출이 있습니다.
 
 | 계열 | 연계 효과 |
 | --- | --- |
@@ -87,6 +87,10 @@
 
 ## 카드 사용
 
+**C → Space**로 도감에서 전투 연출을 미리 봅니다. **Tab**으로 탐험 연출과 바꾸고 **← / →**로 다른 카드를 비교하세요. **Space**로 설명에 돌아오고 **T**로 거리에서 연습할 수 있습니다. 도감 미리보기는 자원과 쿨타임에 영향을 주지 않습니다.
+
+전투 330종과 탐험 320종의 연출 순서는 `cards/spell_scores.gd`에서 각 카드별로 지정합니다. 108가지 동작을 겹쳐서 사용합니다. 예를 들어 처마 고드름은 위에서 얼음이 떨어진 뒤 파편으로 부서지고, 갈라지는 빙판은 지면에서 솟은 얼음에 금이 가고 조각이 튀어 나갑니다. 연쇄 낙뢰는 실제로 함께 피해를 입은 적에게 전류를 연결합니다. `tests/spell_fx.gd`는 색과 카드 그림을 제외하고 네 시점의 도형과 위치를 비교합니다.
+
 330장 모두 전투 능력이 있으며 커먼 10장은 전투 전용입니다. 탐험과 전투에서 사용하는 각 카드의 행동 순서는 도감에서 확인할 수 있습니다. 예를 들어 **타오르는 빛**은 골목을 1초간 밝히거나 전투에서 화염구를 발사합니다. 레전더리 **재의 심장**은 안개를 걷고 방문 지도를 펼치며 출구까지 길을 표시합니다. 15초 안에 다음 처치 시 동전 3개를 추가로 얻고 체력을 회복한 뒤 부활 효과도 부여합니다.
 
 ## 조작
@@ -131,7 +135,7 @@ Godot 4.6.1에서 `project.godot`을 열고 리소스 가져오기가 끝나면 
 
 ```sh
 godot --headless --editor --import
-for test in architecture deck gameplay abilities journey combat shops playthrough session outer_maps elite_arts campaign bestiary vaults loot achievements collection onboarding; do
+for test in architecture deck gameplay abilities journey combat shops playthrough session outer_maps elite_arts campaign bestiary vaults loot achievements collection onboarding spell_fx; do
   godot --headless --fixed-fps 60 --quit-after 500 --script "res://tests/$test.gd"
 done
 ```

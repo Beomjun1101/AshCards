@@ -1,119 +1,193 @@
 extends RefCounted
 
-const Links = preload("res://cards/resonance.gd")
-const SHAPES := [
-	["....+....","...+#+...","...##..+.","..###.+#.",".+#####++","+###@###+","+##@@@##+","++#@@@#+.","..+###+.."],
-	["....@....","...#@+...","...#@+...","..##@++..","..#@@#+..","..+#@#+..","...+@#...","...+@....","....#...."],
-	[".....##@.","....##@..","...##@...","..##@++..",".#@@@@@@.","....+@#..","...+@#...","..+@#....","..@......"],
-	[".........",".....+++.",".+##@@@#+","....+...#",".......#+","..+##@@..","@@@@#....",".........","........."],
-	["...###...","##@@@@@##","#@+...+@#","#@..#..@#","#@..@..@#",".#@...@#.",".+#@.@#+.","..+#@#+..","....#...."],
-	[".........","...###...","...#@#...",".###@###.",".#@@@@@#.",".###@###.","...#@#...","...###...","........."],
-	["...+##...","..##+....",".#@+.....","+#@+...#.","#@@+..#@#","+#@+...#.",".#@@#....","..#@@###.","...+###.."],
-	["...##+...","..#...#..",".#+...+#.","#...@...#","#..@@@..#","#...@...#",".#+...+#.","..#...#..","...+##..."]
-]
-static var icons := {}
+const Scores = preload("res://cards/spell_scores.gd")
+const Painter = preload("res://cards/spell_painter.gd")
+const Face = preload("res://cards/common_face.gd")
+const FIREBALL = preload("res://art/pixel_city/fireball.png")
+const IMPACT = preload("res://art/pixel_city/fire_impact.png")
+static var seals := {}
 
 
-static func icon(style: int) -> Texture2D:
-	if not icons.has(style):
-		var image := Image.create(9,9,false,Image.FORMAT_RGBA8)
-		for y in 9:
-			for x in 9:
-				var dot: String = SHAPES[style][y][x]
-				if dot!=".":
-					image.set_pixel(x,y,{"@":Color.WHITE,"#":Links.COLORS[style],"+":Color(Links.COLORS[style].darkened(0.25),0.72)}[dot])
-		icons[style] = ImageTexture.create_from_image(image)
-	return icons[style]
+# Lift the two engraved subjects off the card without the paper or frame.
+static func seal(id: int, secondary: bool) -> Texture2D:
+	var which := -id if secondary else id
+	if not seals.has(which):
+		var subject: String = Face.PLATES[(id-1)/10].get_slice(" ",(id-1)%10).get_slice(".",int(secondary))
+		var plate := Face.new()
+		plate.key = Color("#fffcec")
+		plate.wash = Color("#545063")
+		plate.body = Color("#aaa9c2")
+		plate.light = Color.WHITE
+		plate.accent = Color("#fff7b6")
+		plate._carve(subject)
+		var bounds := plate.image.get_used_rect()
+		seals[which] = ImageTexture.create_from_image(plate.image.get_region(bounds))
+	return seals[which]
+
+
+static func stamp(canvas: CanvasItem, image: Texture2D, pos: Vector2, diameter: float, tint: Color) -> void:
+	var size := image.get_size()
+	size *= diameter/maxf(size.x,size.y)
+	canvas.draw_texture_rect(image,Rect2((pos-size*0.5).round(),size),false,tint)
 
 
 static func hand(canvas: Control, card: Resource, center: Vector2, age: float, battle: bool) -> void:
-	var plan: Array = card.battle if battle else card.explore
-	var style := Links.style(plan)
-	var t := clampf((age-0.04)/0.49,0,1)
-	if t<=0 or t>=1:
+	var beats := Scores.score(card.catalog_id,battle)
+	if beats.is_empty() or age<=0 or age>=0.55:
 		return
-	var size := floorf(13+sin(PI*t)*9)
-	var color: Color = Links.COLORS[style]
-	var alpha := sin(t*PI)
-	var stamp := center+Vector2(0,-23-24*t)
-	canvas.draw_texture_rect(icon(style),Rect2((stamp-Vector2.ONE*size*0.5).round(),Vector2.ONE*size),false,Color(Color.WHITE,alpha))
-	var count: int = 6+card.rank+card.catalog_id%3
-	for j in count:
-		var a: float = TAU*j/count+card.catalog_id*0.25
-		var dir := Vector2.from_angle(a)
-		var pos := center
-		match style:
-			0: pos += Vector2(dir.x*22,(dir.y-1.4)*33*t)
-			1: pos += dir*(22+23*t)
-			2:
-				pos += dir*(18+19*t)
-				var tip := pos+dir*11
-				canvas.draw_polyline(PackedVector2Array([pos.round(),(pos+dir*6+dir.orthogonal()*4).round(),tip.round()]),Color(color,alpha),1.5)
-			3: pos += Vector2.from_angle(a+t*5)*Vector2(43,22)*t
-			4: pos += Vector2.from_angle(a)*(49-t*24)
-			5: pos += Vector2(dir.x*36,dir.y*16-45*t)
-			6: pos += Vector2.from_angle(a-t*3)*(48-38*t)
-			7: pos += dir*(16+38*t)
-		var scale := 4 if j%2 else 7
-		canvas.draw_texture_rect(icon(style),Rect2(pos.round(),Vector2.ONE*scale),false,Color(Color.WHITE,alpha*0.86))
+	var progress := age/0.55
+	var color := Painter.pigment(beats[0],card.tint)
+	var drift := Vector2(-19*progress,-23-44*progress)
+	var glow := sin(progress*PI)
+	var focus := center+drift
+	# The motif drinks in light before it leaves the card.
+	for i in 2:
+		var d := Vector2.from_angle(i*PI+progress*3)
+		stamp(canvas,seal(card.catalog_id,true),focus+d*(33-17*progress),10,Color(color,glow))
+	stamp(canvas,seal(card.catalog_id,false),focus,17+glow*13,Color(color.lerp(Color.WHITE,0.37),glow))
+	var brush := Painter.new()
+	brush.canvas = canvas
+	canvas.draw_set_transform(center,0,Vector2.ONE*0.86)
+	brush.beat(beats[0],progress,card.tint,0.69)
+	canvas.draw_set_transform(Vector2.ZERO)
 
 
-static func particle(props: Array[Dictionary], style: int, point: Vector2, altitude: float, size: float, alpha: float) -> void:
-	props.append({"position":point,"image":icon(style),"height":size,"elevation":altitude-size*0.5,
-		"tint":Color.WHITE,"opacity":alpha})
+# Beat offsets overlap so an attack such as falling ice -> shards never cuts
+# to a blank frame. Later beats are given a separate place in the silhouette.
+static func play(canvas: Object, card: Resource, battle: bool, pos: Vector2, scale: float, t: float) -> void:
+	if t<=0 or t>=1: return
+	var beats := Scores.score(card.catalog_id,battle)
+	if beats.is_empty(): return
+	var brush := Painter.new()
+	brush.canvas = canvas
+	if card.catalog_id==324:
+		for j in 7:
+			var local := (t-j*0.055)/0.60
+			if local<=0 or local>=1: continue
+			var a := -PI+PI*j/6
+			var place := pos+Vector2(cos(a)*58,sin(a)*34+13)*scale
+			canvas.draw_set_transform(place,0,Vector2.ONE*scale*0.31)
+			brush.beat("gate",local,card.tint,0.95)
+	var span := 0.78-0.095*(beats.size()-2)
+	var offset := (1-span)/(beats.size()-1)
+	for i in beats.size():
+		var phase := (t-i*offset)/span
+		if phase<=0 or phase>=1: continue
+		var action := beats[i]
+		var y := 0.0
+		if action in ["ice","root","trap","scorch","tiles","steps","river","slide","thorn","brake","ripple"]:
+			y = 9
+		elif action in ["brand","eye","lamp","mark","sun","clock","hunt","fear","bell"]:
+			y = -10
+		if beats[0]=="scorch" and action=="flame":
+			y = 19.0
+		var mult := scale*(1.0 if i==0 else (0.78 if i%2 else 1.12))
+		canvas.draw_set_transform(pos+Vector2(0,y*scale),0,Vector2.ONE*mult)
+		brush.beat(action,phase,card.tint,1.0 if i==0 else 0.93)
+	canvas.draw_set_transform(Vector2.ZERO)
 
 
-static func trail(c: Node, props: Array[Dictionary], t: float) -> void:
-	var card = c.shot_card
-	var style := Links.style(card.battle)
-	var side: Vector2 = (c.shot_target-c.shot_origin).normalized().orthogonal()
-	var lanes := 3 if card.battle.has("triple") or card.battle.has("storm") else (2 if style in [1,3,6] else 1)
-	var twist: float = 0.7*card.catalog_id
-	for j in lanes:
-		for k in 6:
-			var f := t-k*0.065
-			if f<0:
-				break
-			var center: Vector2 = c.shot_origin.lerp(c.shot_target,f)
-			var offset := sin(f*PI)*(j-(lanes-1)*0.5)*0.26
-			var height := 0.36+sin(f*PI)*0.08
-			match style:
-				1: height += sin(PI*f)*0.13
-				2: offset += sin(f*35+twist)*0.062*sin(f*PI)
-				3,6:
-					var a := j*PI+twist+f*TAU
-					offset = cos(a)*0.14*sin(f*PI)
-					height += sin(a)*0.12*sin(f*PI)
-				4: height = 0.38
-				5: height += sin(PI*f)*0.20
-				7: offset += sin(f*TAU+twist)*0.08
-			particle(props,style,center+side*offset,height,0.16+0.009*card.rank if k==0 else 0.074-0.009*k,1.0-k*0.14)
+static func flight(canvas: CanvasItem,card: Resource,base: Vector2,t: float,scale: float) -> void:
+	var beats := Scores.score(card.catalog_id,true)
+	var first := beats[0]
+	var color := Painter.pigment(first,card.tint)
+	var brush := Painter.new()
+	brush.canvas = canvas
+	var lanes := 3 if first in ["rain","split","fork","spark","bolt"] or card.battle.has("triple") else 1
+	for i in lanes:
+		var arc := sin(t*PI)
+		var shift := Vector2((i-(lanes-1)*0.5)*24*arc,-10*arc)
+		match first:
+			"rain","slam","bolt","rise","beam":
+				shift.y = -52*(1-t)+i*5
+			"left","right","turn","mirror","blade","spear":
+				shift.x = (1 if first=="right" else -1)*40*arc
+			"wire","vortex","spin","gear","wind","pull","echo":
+				shift += Vector2.from_angle(t*TAU)*arc*18
+			"trap","scorch","root","vine","river","tiles","steps","slide":
+				shift.y = 22*arc
+		var point := base+shift*scale
+		canvas.draw_set_transform(point,0,Vector2.ONE*scale)
+		if first=="rain" and beats[1]=="ice":
+			if i==1:
+				brush.beat("rain",t*0.6+0.1,card.tint,0.42)
+			brush.light = Color("#edfdff")
+			brush.ink = Color("#89deff")
+			brush.jewel(Vector2.ZERO,Vector2(4,16))
+		elif first=="blaze":
+			stamp(canvas,FIREBALL,Vector2.ZERO,20,card.tint)
+		else:
+			canvas.draw_set_transform(point,0,Vector2.ONE*scale*(0.36 if lanes>1 else 0.56))
+			brush.beat(first,0.14+t*0.58,card.tint,1)
+		canvas.draw_set_transform(Vector2.ZERO)
+		if lanes==1:
+			stamp(canvas,seal(card.catalog_id,false),point,14*scale,Color(color,0.94))
 
 
-static func impact(c: Node,props: Array[Dictionary],t: float) -> void:
-	var card = c.shot_card
-	var style := Links.style(card.battle)
-	var origin: Vector2 = c.fire_impact
-	var side: Vector2 = (origin-c.player).normalized().orthogonal()
-	var u := 1.0-pow(1.0-t,2.0)
-	var count: int = 8+card.rank+card.catalog_id%4
-	particle(props,style,origin,0.4,0.22+u*0.26,1-t)
-	for j in count:
-		var a: float = j*TAU/count+card.catalog_id*0.79
-		var d := Vector2.from_angle(a)
-		var pos := origin+d*0.35*u
-		var h := 0.33
-		match style:
-			0: h += sin(t*PI)*(0.14+0.11*(j%3))
-			1:
-				pos = origin+d*0.24
-				h = 0.05+u*(0.18+0.15*(j%4))
-			2:
-				pos = origin+side*(sin(j*4.3)*0.10+0.28*t*d.x)
-				h = 0.25+j*0.075
-			3: pos = origin+Vector2.from_angle(a+u*3)*u*0.43
-			4: pos = origin+side*d.x*u*0.33; h += d.y*u*0.34
-			5: h = 0.07+t*0.62+0.08*d.y
-			6: pos = origin+d*(1-u)*0.48; h += 0.25*d.y
-			7: pos = origin+side*d.x*u*0.53; h += d.y*u*0.23
-		particle(props,style,pos,h,0.09+0.025*(j%3),1.0-t*t)
+static func street(view: Node2D) -> void:
+	var c = view.world
+	if c.shot_duration>0 and c.shot_card and c.shot_card.catalog_id!=1:
+		var t := clampf((c.shot_age+c.render_fraction)/c.shot_duration,0,1)
+		var p: Vector2 = c.shot_origin.lerp(c.shot_target,t)
+		var at := Vector3(p.x,lerpf(0.34,0.29,t),p.y)
+		var depth: float = -view.camera.to_local(at).z
+		if depth>0.055 and c._has_path(c.render_player,p):
+			flight(view,c.shot_card,view.camera.unproject_position(at),t,clampf(view.focal*0.007/depth,0.65,1.6))
+	if c.fire_effect>0 and c.impact_card:
+		var beats := Scores.score(c.impact_card.catalog_id,true)
+		var height := 0.29
+		if beats[0] in ["root","scorch","trap","ice","river","thorn","tiles","steps"]:
+			height = 0.17
+		elif beats[0] in ["brand","eye","lamp","mark","hunt","fear"]:
+			height = 0.39
+		var at := Vector3(c.fire_impact.x,height,c.fire_impact.y)
+		var depth: float = -view.camera.to_local(at).z
+		if depth>0.055 and c._has_path(c.render_player,c.fire_impact):
+			var p: Vector2 = view.camera.unproject_position(at)
+			var progress := clampf(1.0-(c.fire_effect-c.render_fraction)/c.impact_duration,0,1)
+			var size := clampf(view.focal*0.0085/depth,0.56,1.5)
+			if c.impact_card.catalog_id==1 and progress<0.48:
+				stamp(view,IMPACT,p,(20+progress*42)*size,Color(c.impact_card.tint,1-2*progress))
+			var center := p
+			if beats[0] in ["heal","band","tea","shield","dome","rest","parry","purify","anchor"]:
+				# Player-side protection and healing open from the casting hand.
+				center = Vector2(225,133).lerp(Vector2(189,112),smoothstep(0,0.58,progress))
+				size = 1.0
+			play(view,c.impact_card,true,center,size,progress)
+			if progress<0.64 and not c.splash_points.is_empty():
+				_splash(view,p,size,progress)
+	if c.explore_fx>0 and c.explore_card:
+		var progress := clampf(1.0-(c.explore_fx-c.render_fraction)/c.explore_duration,0,1)
+		var at := Vector3(c.explore_at.x,0.34,c.explore_at.y)
+		var point := Vector2(195,108)
+		if view.camera.to_local(at).z< -0.2 and c._has_path(c.render_player,c.explore_at):
+			var projected: Vector2 = view.camera.unproject_position(at)
+			point = projected.clamp(Vector2(65,55),Vector2(228,123))
+		play(view,c.explore_card,false,point,0.92,progress)
+
+
+# Use the exact recipients recorded by the damage pass, including lethal hits.
+static func _splash(view: Node2D, origin: Vector2, size: float, t: float) -> void:
+	var c = view.world
+	var brush := Painter.new()
+	brush.canvas = view
+	var beats := Scores.score(c.impact_card.catalog_id,true)
+	var lightning := "bolt" in beats
+	for point in c.splash_points:
+		var at := Vector3(point.x,0.29,point.y)
+		if view.camera.to_local(at).z>= -0.12 or not c._has_path(c.render_player,point):
+			continue
+		var target: Vector2 = view.camera.unproject_position(at)
+		if not Rect2(-50,-50,420,280).has_point(target): continue
+		var phase := t/0.64
+		if lightning:
+			var last := origin
+			for j in range(1,9):
+				var p := origin.lerp(target,j/8.0)
+				if j<8: p.y += sin(j*3.8+floorf(phase*6))*8
+				view.draw_line(last,p,Color(Painter.GOLD,1-phase),3.2)
+				view.draw_line(last,p,Color(Color.WHITE,1-phase),1.2)
+				last = p
+		view.draw_set_transform(target,0,Vector2.ONE*size*0.47)
+		brush.beat(beats[0],phase,c.impact_card.tint,0.82)
+		view.draw_set_transform(Vector2.ZERO)
