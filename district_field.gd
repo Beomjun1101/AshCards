@@ -82,6 +82,9 @@ func setup(game: Node) -> void:
 			if doors <= 2:
 				_site("deadend",middle)
 			_site("unknown",middle)
+	if city.chapter>0:
+		city.OuterMaps.populate(self,city.chapter)
+		return
 	for p in [Vector2(11.45,24.15),Vector2(9.1,22.43),Vector2(13.16,21.67),
 			Vector2(10.48,16.88),Vector2(12.9,13.2),Vector2(9.1,12.6),Vector2(15.2,17.5),
 			Vector2(11,26.7),Vector2(5.4,22.6),Vector2(18.1,18.7),Vector2(6.8,13.7)]:
@@ -314,11 +317,16 @@ func interact() -> void:
 			item.active = false
 			city.sound.cue("bell")
 			coins += 1
+			city.flasks = mini(3,city.flasks+1)
+			if city.tracking==1:
+				city.track(1)
 			if bells==3:
 				tell("뱃사공들이 깨어났다 · 치명상 한 번 방어",5.0)
 				enable("rescue",3600.0)
 			else:
-				tell("뱃사공의 종 %d / 3 · 다리마다 종이 하나씩 있다" % bells,4.5)
+				tell("뱃사공의 종 %d / 3 · H 약병 %d / 3" % [bells,city.flasks],4.5)
+			if city.live and city.chapter_delay<=0.0:
+				city._save_checkpoint()
 		elif city.player_hp < city.PLAYER_MAX_HP:
 			city.player_hp = city.PLAYER_MAX_HP
 			item.active = false
@@ -710,8 +718,8 @@ func divert(delta: float) -> bool:
 func wound(melee: bool) -> void:
 	if city.fight.iframe>0 or city.fight.hurt>0 or city.player_hp<=0:
 		return
-	if melee and active("thorns"):
-		_damage(1)
+	if melee and (active("thorns") or 6 in city.gifts):
+		_damage((1 if active("thorns") else 0)+(3 if 6 in city.gifts else 0))
 	if melee and active("charge"):
 		city.cooldowns[city.selected_slot] = 0.0
 		timers["charge"] = 0.0

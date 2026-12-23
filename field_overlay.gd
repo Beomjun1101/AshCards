@@ -28,6 +28,16 @@ func draw_guides(field: Node) -> void:
 	var camera: Camera3D = game.street.camera
 	if field.active("path") and not field.route.is_empty():
 		_draw_route(field, camera)
+	elif game.practice_id==0 and not game.in_combat and game.chapter_delay<=0:
+		# Only hint at paving in direct sight. The chart mask never changes here.
+		for i in range(1,mini(4,game.path_hint.size())):
+			var at: Vector2 = game.path_hint[i]
+			if not game._has_path(game.render_player,at):
+				break
+			if game.render_player.distance_to(at)>0.5:
+				_floor_dot(camera,at,Color(AMBER if game.tracking==0 else JADE,0.7))
+		if game.tracking!=0 and game.player.distance_to(game.destination)<3.0 and game._has_path(game.player,game.destination):
+			_guide_pin(camera,game.destination,0.66,JADE,true)
 	for zone in field.zones:
 		_draw_zone(field, camera, zone)
 	if field.active("mark"):

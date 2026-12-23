@@ -16,6 +16,11 @@ const WAVES := [
 	[2,"수도원 전위대",[[1,10,42.08,14.54],[3,7,41.48,15.24],[3,7,43.06,15.4],[4,6,42.56,13.57]]],
 	[2,"사령술사 · 마지막 종지기",[[2,28,42.5,9.38],[5,10,41.4,10.31],[4,8,43.72,9.78]]]
 ]
+var arts := preload("res://elite_arts.gd").new()
+var rule := ""
+var blessed_slot := -1
+var hazard_cd := 0.0
+var hazards: Array[Dictionary] = []
 var city: Node
 var members: Array[Dictionary] = []
 var orbs: Array[Dictionary] = []
@@ -53,7 +58,17 @@ func begin(game: Node, index: int) -> void:
 	chanting = false
 	ritual_used = false
 	wave = index
-	var pack: Array = WAVES[index]
+	var pack: Array = city.encounters[index]
+	rule = pack[6] if city.chapter>0 else ""
+	blessed_slot = -1
+	if city.in_trial:
+		for i in 5:
+			var slot: int = (pack[4]*3+i+city.chapter)%5
+			if city.loadout.card_at(slot)!=null:
+				blessed_slot = slot
+				break
+	hazard_cd = 2.5
+	hazards.clear()
 	title = pack[1]
 	city.stage = pack[0]
 	members.clear()
@@ -75,13 +90,18 @@ func begin(game: Node, index: int) -> void:
 		var kind: int = row[0]
 		var hp: int = 24 if city.practice_id>0 else row[1]
 		var pos := Vector2(row[2],row[3])
+		var elite: int = row[4] if row.size()>4 else 0
+		var label: String = city.Campaign.LORDS[elite] if elite else NAMES[kind]
+		if rule=="banner" and members.is_empty():
+			label = "기수 · "+label
 		var heading: float = (city.player-pos).angle()+PI*0.5
 		var history: Array[Vector2] = []
-		members.append({"kind":kind,"undead":false,"name":NAMES[kind],"pos":pos,"spawn":pos,"prev":pos,"render_pos":pos,
+		members.append({"kind":kind,"undead":false,"name":label,"elite":elite,"mirror":rule=="mirror","pos":pos,"spawn":pos,"prev":pos,"render_pos":pos,
 			"hp":hp,"max_hp":hp,"windup":0.0,"windup_max":WINDUP[kind],"heading":heading,
 			"recovery":members.size()*0.36,"stride":0.0,"gait":0.0,"flash":0.0,"damage":0,
 			"slow":0.0,"stun":0.0,"tracks":history,"patrol":1.8,"sign":-1,"ranged":false,
 			"aim":Vector2.ZERO,"route_cd":0.0,"detour":pos,"attack":0})
+	arts.reset(city)
 	if city.practice_id>0:
 		title = "연습 · R 복귀"
 
@@ -141,6 +161,10 @@ func aimable() -> bool:
 	return v.length()<4.7 and (manual>0 or Vector2.UP.rotated(city.angle).dot(v.normalized())>0.60)
 
 
+func dodge_duration() -> float:
+	return 1.25 if 2 in city.gifts else 1.6
+
+
 func dodge() -> void:
 	if dodge_cd>0 or city.field.active("caught"):
 		return
@@ -149,7 +173,7 @@ func dodge() -> void:
 	dash = (Vector2(x,y).normalized() if x or y else Vector2.DOWN).rotated(city.angle)
 	iframe = 0.32
 	dash_time = 0.19
-	dodge_cd = 1.6
+	dodge_cd = dodge_duration()
 	city.sound.cue("dodge")
 	for m in members:
 		if m.hp>0 and m.windup>0.0 and m.windup<=0.24 and not m.ranged and city.player.distance_to(m.pos)<RANGE[m.kind]+0.23:
@@ -163,7 +187,7 @@ func _perfect() -> void:
 	counter = 1.8
 	perfects += 1
 	for i in 5:
-		city.cooldowns[i] = maxf(0.0,city.cooldowns[i]-1.0)
+		city.cooldowns[i] = maxf(0.0,city.cooldowns[i]-(3.0 if 5 in city.gifts else 1.0))
 	city.field.tell("절묘한 회피 · 반격 피해 +2",1.45)
 	city.sound.cue("parry")
 
@@ -190,7 +214,10 @@ func basic() -> void:
 		return
 	attack_cd = 0.52
 	var extra := bonus()
-	var power: int = 1 + extra
+	var power: int = (2 if 0 in city.gifts else 1) + extra
+	if current.mirror:
+		current.mirror = false
+		city.sound.variant("rime",-8,1.32)
 	if current.kind==5 and current.windup>0:
 		# The shield comes down to swing.
 		power += 1
@@ -225,6 +252,8 @@ func _move_orbs(delta: float) -> void:
 func _advance(m: Dictionary, direction: Vector2, speed: float, delta: float) -> void:
 	if city.field.active("root") or direction.is_zero_approx():
 		return
+	if rule=="rush" and alive()==1:
+		speed *= 1.85
 	if m.slow>0:
 		speed *= 0.36
 	if city.field.active("wet"):
@@ -324,6 +353,8 @@ func _necromancy(m: Dictionary,delta: float) -> bool:
 
 
 func _enemy_turn(m: Dictionary, delta: float) -> void:
+	if m.get("casting",false):
+		return
 	m.recovery = maxf(0.0,m.recovery-delta)
 	m.route_cd -= delta
 	m.stride = move_toward(m.stride,0.0,delta*1.4)
@@ -353,6 +384,8 @@ func _enemy_turn(m: Dictionary, delta: float) -> void:
 				else:
 					city.sound.cue("orb")
 				_orb(m,0)
+				if rule=="volley" and kind==4:
+					_orb(m,0.18 if m.attack%2 else -0.18)
 				if kind==2 and m.hp<=m.max_hp*0.5:
 					_orb(m,-0.28)
 					_orb(m,0.28)
@@ -380,6 +413,35 @@ func _enemy_turn(m: Dictionary, delta: float) -> void:
 	_navigate(m,city.player+facing.orthogonal()*flank,delta,SPEED[kind])
 
 
+func danger(at: Vector2, radius: float, delay: float) -> void:
+	hazards.append({"at":at,"radius":radius,"delay":delay,"left":delay})
+	city.sound.cue("warning" if rule=="tide" else "trap")
+
+
+func _tick_ground(delta: float) -> void:
+	if not city.in_combat:
+		hazards.clear()
+		return
+	if rule in ["tide","brimstone"]:
+		hazard_cd -= delta
+		if hazard_cd<=0:
+			hazard_cd = 4.1 if rule=="tide" else 3.2
+			var tide := rule=="tide"
+			danger(city.player,0.82 if tide else 0.50,1.6 if tide else 1.15)
+	for i in range(hazards.size()-1,-1,-1):
+		var trap := hazards[i]
+		trap.left -= delta
+		if trap.left>0.0:
+			continue
+		hazards.remove_at(i)
+		if city.player.distance_to(trap.at)<trap.radius and city._has_path(trap.at,city.player):
+			if iframe>0:
+				_perfect()
+			else:
+				city.field.wound(false)
+		city.sound.cue("fire" if rule=="brimstone" else "orb")
+
+
 func tick(delta: float) -> void:
 	for key in ["manual","dodge_cd","iframe","hurt","attack_cd","next_swing","counter","alert"]:
 		set(key,maxf(0.0,get(key)-delta))
@@ -401,6 +463,8 @@ func tick(delta: float) -> void:
 	if city.hidden_time>0 or city.field.active("obscured") or (city.field.active("wallhide") and city._blocked(city.player,0.29)):
 		alert = 0.0
 	city.in_combat = alert>0.0
+	arts.tick(delta)
+	_tick_ground(delta)
 	if not city.in_combat:
 		manual = 0.0
 	pick()

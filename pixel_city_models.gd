@@ -586,3 +586,199 @@ func _sentinel() -> Array[Dictionary]:
 					0.012,0.004,brass,joint,shoulder)
 			_rod(faces,stud,stud+Vector3.FORWARD*0.032,0.06,0.03,iron,joint,shoulder)
 	return faces
+
+
+# Only the district's ruler is built. New faces use the existing arm and
+# weapon pivots so a cast, a stagger and a normal attack all move the gear.
+func elite_faces(style: int) -> Array[Dictionary]:
+	var faces: Array[Dictionary] = []
+	match style:
+		1:
+			faces = _bridge_guard()
+			for i in range(faces.size()-1,-1,-1):
+				if faces[i].joint=="halberd":
+					faces.remove_at(i)
+			_patinate(faces,Color("#387477"))
+			_dredger(faces)
+		2:
+			faces = _archer()
+			_patinate(faces,Color("#828bcc"))
+			_mirror_hunter(faces)
+		3:
+			faces = _warden()
+			_patinate(faces,Color("#56324c"))
+			_briar_widow(faces)
+		4:
+			faces = _sentinel()
+			_patinate(faces,Color("#58372e"))
+			_forge_knight(faces)
+		5:
+			faces = _bell_keeper()
+			_patinate(faces,Color("#3e3168"))
+			_ash_regent(faces)
+	return faces
+
+
+func _patinate(faces: Array[Dictionary], tint: Color) -> void:
+	for face in faces:
+		var hue: Color = face.color
+		face.color = hue.lerp(tint,clampf(hue.v*0.84,0.0,0.58))
+
+
+func _dredger(faces: Array[Dictionary]) -> void:
+	var bronze := Color("#cc9859")
+	var sea := Color("#63e1d1")
+	var rust := Color("#906348")
+	var fist := Vector3(-0.145,0.32,-0.103)
+	var head := fist+Vector3.UP*0.407
+	# Broad inverted flukes and a cross stock replace the spear blade.
+	_rod(faces,fist-Vector3.UP*0.248,head,0.017,0.021,rust,"halberd",fist)
+	_rod(faces,fist+Vector3(-0.092,0.199,0),fist+Vector3(0.092,0.199,0),
+		0.017,0.017,bronze,"halberd",fist)
+	_gem(faces,head,Vector3(0.029,0.031,0.024),sea,"halberd",fist)
+	for side in [-1.0,1.0]:
+		var hook := head+Vector3(side*0.091,-0.039,0)
+		var claw := hook+Vector3(side*0.037,-0.082,0)
+		_rod(faces,head,hook,0.021,0.014,bronze,"halberd",fist)
+		_rod(faces,hook,claw,0.015,0.012,bronze,"halberd",fist)
+		_rod(faces,claw,claw+Vector3(-side*0.029,-0.05,0),0.034,0.001,bronze,"halberd",fist)
+		_gem(faces,claw,Vector3(0.012,0.016,0.019),sea,"halberd",fist)
+		# A brass diver's porthole and twin valves.
+		_rod(faces,Vector3(side*0.056,0.538,0),Vector3(side*0.091,0.538,0),0.03,0.026,bronze)
+		_rod(faces,Vector3(side*0.129,0.445,0.02),Vector3(side*0.183,0.549,0.04),0.031,0.004,rust)
+	_rod(faces,Vector3(0,0.534,-0.061),Vector3(0,0.534,-0.109),0.062,0.055,bronze)
+	_rod(faces,Vector3(0,0.534,-0.109),Vector3(0,0.534,-0.117),0.045,0.045,Color("#12262c"))
+	_gem(faces,Vector3(0,0.532,-0.119),Vector3(0.032,0.031,0.009),sea)
+	for j in [-1,0,1]:
+		var grip := Vector3(0.021*j,0.535,-0.131)
+		_rod(faces,grip-Vector3.UP*0.046,grip+Vector3.UP*0.046,0.005,0.005,rust)
+	for i in 9:
+		var angle := TAU*i/9
+		var p := Vector3(0.12+cos(angle)*0.068,0.343+sin(angle)*0.068,-0.173)
+		_gem(faces,p,Vector3(0.009,0.012,0.008),sea,"right_arm",Vector3(0.11,0.43,0))
+
+
+func _mirror_hunter(faces: Array[Dictionary]) -> void:
+	var silver := Color("#ccdcf0")
+	var frost := Color("#8de4ff")
+	var blue := Color("#556489")
+	_plate(faces,[Vector2(-0.048,0.509),Vector2(0,0.556),Vector2(0.048,0.509),
+		Vector2(0,0.451)],-0.101,0.016,silver)
+	for side in [-1.0,1.0]:
+		_rod(faces,Vector3(0.042*side,0.51,-0.106),Vector3(0.005*side,0.483,-0.108),
+			0.007,0.011,blue)
+		_gem(faces,Vector3(0.027*side,0.496,-0.115),Vector3(0.014,0.005,0.008),frost)
+		# Back-mounted leaf mirrors open into wings as the volley charges.
+		var wing := "mirror_left" if side<0 else "mirror_right"
+		var pivot := Vector3(0.088*side,0.389,0.097)
+		for j in 4:
+			var tip := pivot+Vector3((0.136+j*0.042)*side,0.276-j*0.096,0.032)
+			var center := pivot.lerp(tip,0.62)
+			_rod(faces,pivot,center,0.012,0.045,blue,wing,pivot)
+			_rod(faces,center,tip,0.046,0.002,silver,wing,pivot)
+			_gem(faces,tip.lerp(center,0.29)+Vector3.FORWARD*0.014,Vector3(0.012,0.03,0.012),
+				frost,wing,pivot)
+		for y in [0.098,0.166,0.206]:
+			var shaft := Vector3(0,side*y,(y-0.143)*0.74)
+			var shard := shaft+Vector3(0,side*0.041,-0.064)
+			_rod(faces,shaft,shard,0.017,0.002,silver,"bow")
+			_gem(faces,shard,Vector3(0.009,0.013,0.01),frost,"bow")
+
+
+func _briar_widow(faces: Array[Dictionary]) -> void:
+	var bark := Color("#8e6356")
+	var berry := Color("#ff6374")
+	var vine := Color("#627542")
+	var lace := Color("#38243a")
+	# A black, pleated train leaves the front hem open for the feet.
+	for j in 13:
+		var angle := (j-6)*0.41
+		var start := Vector3(0.077*sin(angle),0.324,0.056*cos(angle))
+		var hem := Vector3(0.161*sin(angle),0.052+0.042*(j%2),0.171*cos(angle)+0.047)
+		_rod(faces,start,hem,0.022,0.043,lace if j%2 else Color("#6e2c47"))
+		_rod(faces,hem,hem+Vector3(0,-0.042,0.013),0.041,0.001,lace)
+	_plate(faces,[Vector2(-0.046,0.512),Vector2(0,0.55),Vector2(0.046,0.512),
+		Vector2(0,0.431)],-0.082,0.03,Color("#1c1c27"))
+	for side in [-1.0,1.0]:
+		_gem(faces,Vector3(0.018*side,0.491,-0.086),Vector3(0.012,0.007,0.005),berry)
+		var joint := "left_arm" if side<0 else "right_arm"
+		var pivot := Vector3(side*0.092,0.401,0)
+		var base := Vector3(side*0.037,0.529,0)
+		for step in 5:
+			var tip := base+Vector3(side*(0.024+0.027*(step%2)),0.051-0.009*step,0.006)
+			_rod(faces,base,tip,0.021-step*0.003,0.017-step*0.003,bark)
+			_rod(faces,base,base+Vector3(-side*0.013,0.089,-0.023),0.015,0.001,vine)
+			if step%2==1:
+				_gem(faces,tip+Vector3.FORWARD*0.012,Vector3(0.017,0.024,0.015),berry)
+			base = tip
+		# Paired serrated shoots grow from each sleeve.
+		for j in 4:
+			var thorn := Vector3(side*0.118,0.421-j*0.052,0.008)
+			_rod(faces,thorn,thorn+Vector3(side*(0.111-j*0.012),0.118-j*0.028,0.022),
+				0.029,0.001,vine,joint,pivot)
+			_gem(faces,thorn+Vector3(0,0,-0.033),Vector3(0.017,0.02,0.014),berry,joint,pivot)
+		for j in 3:
+			var finger := Vector3(side*(0.093+j*0.017),0.217,-0.004)
+			var nail := finger+Vector3(side*(j-1)*0.023,-0.129,-0.019)
+			_rod(faces,finger,nail,0.014,0.001,bark,joint,pivot)
+
+
+func _forge_knight(faces: Array[Dictionary]) -> void:
+	var iron := Color("#48424c")
+	var bronze := Color("#c58b4d")
+	var heat := Color("#ff7029")
+	var joint := "right_arm"
+	var pivot := Vector3(0.113,0.405,0)
+	var door := Vector3(0.081,0.283,-0.248)
+	_rod(faces,door,door+Vector3.FORWARD*0.041,0.142,0.123,bronze,joint,pivot)
+	_rod(faces,door+Vector3.FORWARD*0.04,door+Vector3.FORWARD*0.049,0.106,0.106,iron,joint,pivot)
+	# Furnace bars and coals burn behind the visor as well as the shield.
+	for i in range(-2,3):
+		var slit := door+Vector3(i*0.032,0,-0.056)
+		_gem(faces,slit,Vector3(0.013,0.097-absf(i)*0.015,0.01),heat,joint,pivot)
+	_gem(faces,Vector3(0,0.492,-0.101),Vector3(0.062,0.011,0.008),heat)
+	var hand := Vector3(-0.204,0.327,-0.126)
+	var hammer := hand+Vector3.UP*0.176
+	for side in [-1.0,1.0]:
+		var end := hammer+Vector3(side*0.107,0,0)
+		_rod(faces,hammer,end,0.065,0.087,iron,"mace",hand)
+		_rod(faces,hammer.lerp(end,0.76),end,0.09,0.089,bronze,"mace",hand)
+		_gem(faces,end+Vector3(side*0.004,0,0),Vector3(0.023,0.055,0.064),heat,"mace",hand)
+		var vent := Vector3(side*0.149,0.452,0.112)
+		var cap := vent+Vector3(side*0.062,0.241,0.025)
+		_rod(faces,vent-Vector3.UP*0.16,cap,0.056,0.039,iron)
+		for t in [0.12,0.62,0.94]:
+			var ring := vent.lerp(cap,t)
+			_rod(faces,ring,ring+Vector3.UP*0.019,0.052,0.05,bronze)
+		_gem(faces,cap+Vector3.UP*0.023,Vector3(0.028,0.075,0.029),heat)
+
+
+func _ash_regent(faces: Array[Dictionary]) -> void:
+	var gold := Color("#efbc63")
+	var void_tint := Color("#ae88ef")
+	var dark := Color("#392344")
+	var heart := Vector3(0,0.488,-0.111)
+	_gem(faces,heart,Vector3(0.039,0.063,0.021),void_tint)
+	# Broken solar wheel. A separate axle lets the spokes revolve behind the
+	# mantle without disturbing the hanging bells of the original robe.
+	var pivot := Vector3(0,0.532,0.193)
+	for i in 20:
+		var angle := TAU*i/20.0
+		var ray := Vector3(sin(angle),cos(angle),0)
+		var next := Vector3(sin(angle+TAU/20),cos(angle+TAU/20),0)
+		if i%5!=0:
+			_rod(faces,pivot+ray*0.324,pivot+next*0.324,0.012,0.012,gold,"wheel",pivot)
+		var tip := pivot+ray*(0.45 if i%5==0 else 0.361)
+		_rod(faces,pivot+ray*0.267,tip,0.022,0.002,dark,"wheel",pivot)
+		_gem(faces,pivot+ray*0.323,Vector3(0.017,0.017,0.017),void_tint,"wheel",pivot)
+	for side in [-1.0,1.0]:
+		var arm := "left_arm" if side<0 else "right_arm"
+		var shoulder := Vector3(side*0.134,0.457,0)
+		var hand := Vector3(side*0.207,0.29,-0.103)
+		for j in 3:
+			var tip := hand+Vector3(side*(0.015+j*0.046),0.066-j*0.071,-0.165)
+			_rod(faces,hand,tip,0.025,0.002,gold,arm,shoulder)
+			_gem(faces,tip,Vector3(0.016,0.024,0.013),void_tint,arm,shoulder)
+		_gem(faces,Vector3(side*0.015,0.585,-0.112),Vector3(0.011,0.008,0.011),void_tint)
+		_rod(faces,Vector3(side*0.049,0.621,-0.071),Vector3(side*0.158,0.787,-0.083),
+			0.024,0.001,gold)

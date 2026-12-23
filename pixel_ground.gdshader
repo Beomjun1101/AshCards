@@ -10,6 +10,8 @@ uniform float clearing;
 uniform vec2 lamp_points[3];
 uniform vec2 magic_lights[3];
 uniform vec3 mist;
+uniform vec3 sky_light = vec3(1.0);
+uniform vec3 road_tint = vec3(1.0);
 varying vec3 world_point;
 varying vec3 outward;
 
@@ -26,7 +28,7 @@ void fragment() {
 	float occlusion = 1.0;
 	if (pavement || UV.x < -7.5) {
 		surface = texture(setts, point * 1.65).rgb;
-		surface *= vec3(0.66,0.70,0.75);
+		surface *= vec3(0.66,0.70,0.75) * road_tint;
 	} else if (UV.x >= 0.0) {
 		vec4 paint = texture(facade_atlas, UV / vec2(textureSize(facade_atlas,0)));
 		if (paint.a < 0.5) { discard; }
@@ -52,7 +54,7 @@ void fragment() {
 		magic += aura * aura;
 	}
 	float flash = flame * (1.0 - smoothstep(0.12, 3.3, length(world_point-CAMERA_POSITION_WORLD)));
-	vec3 lit = surface * (ambient * vec3(0.84,0.91,1.02) + glow*vec3(1.0,0.69,0.35) + flash*light_tint*1.03);
+	vec3 lit = surface * (ambient * vec3(0.84,0.91,1.02) * sky_light + glow*vec3(1.0,0.69,0.35) + flash*light_tint*1.03);
 	lit += surface * vec3(0.90, 0.73, 0.51) * min(1.0, magic);
 	if (!pavement && UV.x < -1.5) {
 		if (UV.x < -7.5) {

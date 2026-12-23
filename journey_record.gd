@@ -2,7 +2,16 @@ extends RefCounted
 
 # Only ordinary values are written. Resources are reconstructed from catalog IDs.
 const PATH := "user://ashcards-v1.save"
-const VERSION := 1
+const VERSION := 2
+
+
+# Check a distant district's item layout without loading its meshes behind the title.
+class Layout extends Node:
+	var city: Node
+	var items := []
+
+	func _item(kind: String, _at: Vector2, rank := 0) -> void:
+		items.append({"kind":kind,"rank":rank})
 
 
 static func write(state: Dictionary,path := PATH) -> bool:
@@ -31,24 +40,55 @@ static func read(city: Node,path := PATH) -> Dictionary:
 	if not stream or stream.get_length()<8 or stream.get_length()>524288:
 		return {}
 	var state = stream.get_var(false)
-	if not state is Dictionary or state.get("version")!=VERSION:
+	if not state is Dictionary or state.get("version") not in [1,VERSION]:
 		return {}
+	if state.version==1:
+		# The old northern gate was the end of the original release.
+		state.merge({"chapter":0,"trial":false,"seals":0,"flasks":0,"gifts":[],"rescued":0,"bells_rung":0,"play_time":0.0,"battle_time":0.0},true)
+		state.version = VERSION
 	for key in city.checkpoint:
 		if not state.has(key) or typeof(state[key])!=typeof(city.checkpoint[key]):
 			return {}
-	if state.wave<0 or state.wave>=city.Combat.WAVES.size() or state.slots.size()!=5:
+	if state.flasks not in range(4) or state.rescued not in range(16) or state.bells not in range(4):
 		return {}
-	if state.items.size()!=city.field.items.size() or state.selected not in range(5):
+	if state.chapter not in range(city.Campaign.DISTRICTS.size()) or state.gifts.size()!=state.chapter:
 		return {}
-	if state.roster.size()!=city.Combat.WAVES[state.wave][2].size() or state.player_hp not in range(1,city.PLAYER_MAX_HP+1):
+	for i in state.gifts.size():
+		if state.gifts[i] not in [i*2,i*2+1]:
+			return {}
+	if not is_finite(state.play_time) or not is_finite(state.battle_time) or state.battle_time<0 or state.play_time<state.battle_time:
 		return {}
-	if state.undead.size()!=state.roster.size() or (state.roster.max()==0 and state.wave<city.Combat.WAVES.size()-1):
+	var packs: Array = city.Combat.WAVES if state.chapter==0 else city.Campaign.book(state.chapter)
+	if state.seals<0 or state.seals>state.chapter:
+		return {}
+	if state.trial:
+		if state.chapter==0 or state.bells!=3 or state.wave<packs.size():
+			return {}
+		packs.append_array(city.Campaign.trials(state.chapter))
+	var layout: Array = city.field.items
+	if state.chapter>0:
+		var probe := Layout.new()
+		probe.city = city
+		city.OuterMaps.populate(probe,state.chapter)
+		layout = probe.items
+		probe.free()
+	elif city.chapter!=0:
+		layout = city.fresh.items
+	if state.wave<0 or state.wave>=packs.size() or state.slots.size()!=5:
+		return {}
+	if state.items.size()!=layout.size() or state.selected not in range(5):
+		return {}
+	if state.roster.size()!=packs[state.wave][2].size() or state.player_hp not in range(1,8 if 1 in state.gifts else 6):
+		return {}
+	if state.undead.size()!=state.roster.size() or (state.roster.max()==0 and state.wave<packs.size()-1):
 		return {}
 	for i in state.roster.size():
 		var hp = state.roster[i]
-		if not hp is int or hp<0 or hp>city.Combat.WAVES[state.wave][2][i][1] or not state.undead[i] is bool:
+		if not hp is int or hp<0 or hp>packs[state.wave][2][i][1] or not state.undead[i] is bool:
 			return {}
-	if state.weapon not in range(4) or not state.player.is_finite() or city._blocked(state.player,0.10):
+	if state.weapon not in range(4) or not state.player.is_finite() or not Rect2(Vector2.ONE,Vector2(city.MAP_SIZE)-Vector2(2,2)).has_point(state.player):
+		return {}
+	if state.chapter==city.chapter and city._blocked(state.player,0.10):
 		return {}
 	var hand = city.CardLoadout.new()
 	for i in 5:
@@ -61,7 +101,9 @@ static func read(city: Node,path := PATH) -> Dictionary:
 		return {}
 	for i in state.items.size():
 		var item = state.items[i]
-		if not item is Dictionary or item.get("kind")!=city.field.items[i].kind or not item.get("pos") is Vector2:
+		if not item is Dictionary or item.get("kind")!=layout[i].kind or item.get("rank")!=layout[i].rank:
+			return {}
+		if not item.get("active") is bool or not item.get("pos") is Vector2 or not item.pos.is_finite():
 			return {}
 		if item.has("reward"):
 			if not item.reward is int:

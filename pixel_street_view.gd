@@ -5,6 +5,7 @@ const HEIGHT := 180
 const EYE_HEIGHT := 0.51
 const MIST := Color("#555e61")
 const Architecture = preload("res://street_architecture.gd")
+const Scenery = preload("res://district_scenery.gd")
 const Props = preload("res://city_props.gd")
 const FieldArt = preload("res://field_art.gd")
 const FacadeArt = preload("res://facade_art.gd")
@@ -24,7 +25,7 @@ const WALL_HEIGHTS := [2.12, 2.26, 2.16, 2.08, 2.42, 2.30, 1.92, 2.55, 2.07, 3.3
 var world: Node2D
 var camera := Camera3D.new()
 var models := CityModels.new()
-var buildings := Architecture.new()
+var buildings: Architecture
 var props := Props.new()
 var field_art := FieldArt.new()
 var magic_positions := PackedVector2Array()
@@ -37,6 +38,12 @@ var focal := 0.0
 
 func _ready() -> void:
 	texture_filter = TEXTURE_FILTER_NEAREST
+	var mist := MIST
+	if world.chapter>0 and world.route_points.size()==14:
+		buildings = Scenery.new()
+		mist = Scenery.MISTS[world.chapter]
+	else:
+		buildings = Architecture.new()
 	var atlas := Image.create_empty(48 * WALL_HEIGHTS.size(), 72, false, Image.FORMAT_RGBA8)
 	var painter := FacadeArt.new()
 	for id in WALL_HEIGHTS.size():
@@ -47,13 +54,16 @@ func _ready() -> void:
 	street_material.set_shader_parameter("setts", SETTS)
 	street_material.set_shader_parameter("facade_atlas", ImageTexture.create_from_image(atlas))
 	street_material.set_shader_parameter("lamp_points", world.lamp_positions)
-	street_material.set_shader_parameter("mist", Vector3(MIST.r, MIST.g, MIST.b))
+	street_material.set_shader_parameter("mist", Vector3(mist.r, mist.g, mist.b))
+	if buildings is Scenery:
+		street_material.set_shader_parameter("sky_light",Scenery.LIGHT[world.chapter])
+		street_material.set_shader_parameter("road_tint",Scenery.PAVING[world.chapter])
 	ground_material = street_material.duplicate()
 	ground_material.set_shader_parameter("pavement", true)
 
 	camera.environment = Environment.new()
 	camera.environment.background_mode = Environment.BG_COLOR
-	camera.environment.background_color = MIST
+	camera.environment.background_color = mist
 	camera.environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	camera.keep_aspect = Camera3D.KEEP_WIDTH
 	camera.near = 0.013
@@ -99,6 +109,8 @@ func update_view(at: Vector2, angle: float, fov: float, vertical_offset: float, 
 		material.set_shader_parameter("light_tint", Vector3(tint.r, tint.g, tint.b))
 		material.set_shader_parameter("clearing", clampf(world.gust_time, 0.0, 1.0))
 	props.sync(world)
+	if buildings is Scenery:
+		buildings.weather.set_shader_parameter("clock",world.field.elapsed)
 	field_art.sync(world.field)
 	buildings.entrance.visible = world.cleared()
 	queue_redraw()

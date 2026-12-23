@@ -33,7 +33,7 @@ func setup(game: Node, face: Font) -> void:
 func _process(delta: float) -> void:
 	if city == null:
 		return
-	if city.won or city.player_hp <= 0 or city.codex.visible or city.shop.visible:
+	if city.won or city.player_hp <= 0 or city.codex.visible or city.shop.visible or city.menu.visible:
 		visible = false
 		if city.won or city.player_hp <= 0:
 			_damage.clear()
@@ -110,8 +110,12 @@ func _vitals() -> void:
 	_rect(15,30,2,4,BROWN)
 	_rect(17,30,1,4,PAPER)
 	_label(25,36,str(city.field.coins),PAPER)
+	if city.fight.blessed_slot>=0:
+		_label(12,67,"공명  %d번  +4" % (city.fight.blessed_slot+1),GOLD)
+	if city.flasks>0:
+		_label(54,36,"H  약병 %d" % city.flasks,JADE)
 	if city.shield_time>0.0:
-		_label(53,36,"보호",ICE)
+		_label(12,51,"보호",ICE)
 
 
 func _banner() -> void:
@@ -136,11 +140,13 @@ func _banner() -> void:
 	if alive>1:
 		hint += "   Tab 대상"
 	if fight.chanting:
-		_label(240,40,"부활 차단   ·   종지기에게 피해 %d" % fight.break_left,JADE,true)
+		_label(240,40,"부활 차단   ·   %s에게 피해 %d" % ["섭정" if city.chapter==5 else "종지기",fight.break_left],JADE,true)
+	elif not fight.arts.hint().is_empty():
+		_label(240,40,fight.arts.hint(),PAPER,true)
 	elif fight.counter>0.0:
 		_label(240,40,"반격 +2   %.1f초" % fight.counter,JADE,true)
 	else:
-		_label(240,40,hint,Color("#d7c8af"),true)
+		_label(240,40,city.Campaign.RULES.get(fight.rule,hint),Color("#d7c8af"),true)
 
 
 func _dodge() -> void:
@@ -152,7 +158,7 @@ func _dodge() -> void:
 	_label(467-_width(label),20,label,tone)
 	_rect(390,24,78,5,INK)
 	_rect(391,25,76,3,BROWN.darkened(0.5))
-	_rect(391,25,roundf(76.0*clampf(1.0-fight.dodge_cd/1.6,0.0,1.0)),2,tone)
+	_rect(391,25,roundf(76.0*clampf(1.0-fight.dodge_cd/fight.dodge_duration(),0.0,1.0)),2,tone)
 	# Two chevrons point away from the attacker during the invulnerable step.
 	if fight.iframe>0.0:
 		for dir in [-1,1]:
@@ -215,7 +221,7 @@ func _mark_enemy(index: int, selected: bool, sides: Array) -> void:
 		return
 	var readying: bool = m.windup>0.0 and m.stun<=0.0
 	var progress := 1.0-clampf(m.windup/maxf(m.windup_max,0.001),0.0,1.0)
-	var pin := _screen(at,HEAD[m.kind])
+	var pin := _screen(at,m.get("crest",HEAD[m.kind]))
 	var covered := pin.x>382 and pin.y<102
 	if not pin.is_finite() or pin.x<12 or pin.x>468 or covered:
 		if readying or selected:
@@ -226,6 +232,10 @@ func _mark_enemy(index: int, selected: bool, sides: Array) -> void:
 		return
 	var width := 48 if selected else 28
 	var label: String = m.name if selected else ""
+	if m.mirror:
+		label = "거울 갑옷"
+	elif city.fight.rule=="banner" and index==0:
+		label = "기수"
 	if m.stun>0.0:
 		label = "기절"
 	elif readying:
@@ -405,6 +415,15 @@ func _draw() -> void:
 	if city == null or not visible:
 		return
 	var fight = city.fight
+	fight.arts.draw(self)
+	for trap in fight.hazards:
+		var color: Color = {"brimstone":CORAL,"tide":ICE,"briar":JADE}[fight.rule]
+		var progress: float = 1.0-trap.left/trap.delay
+		fight.arts._ring(self,trap.at,trap.radius,color,progress,0.0)
+		# If the circle falls below the player's view, leave a warning on the reticle.
+		if city.player.distance_to(trap.at)<trap.radius:
+			_label(AIM.x,160,"발밑 주의",color,true)
+			_fuse(AIM.x-27,164,54,progress)
 	if fight.ritual_used:
 		_souls()
 	for orb in fight.orbs:

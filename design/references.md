@@ -37,3 +37,9 @@
 - [Fatshark의 적 설계 기록](https://forums.fatsharkgames.com/t/darktide-101-enemy-design-and-prototyping-dev-blog/98452)을 참고했다. 도적은 옆으로 파고들고 철갑 보초는 느리게 접근한다. 공격 준비 동작이 동시에 시작되지 않도록 간격을 뒀다.
 - [PlayStation의 궁수 공격 예고 사례](https://www.playstation.com/en-us/editorial/ghost-of-tsushima-beginners-guide/)를 참고해 활을 당길 때와 화살을 놓을 때 서로 다른 소리를 낸다. 화면 밖 공격은 가장자리에도 표시한다.
 - [Godot 오디오 스트림](https://docs.godotengine.org/en/4.6/tutorials/audio/audio_streams.html)과 [웹 재생 문서](https://docs.godotengine.org/en/4.6/tutorials/export/exporting_for_web.html#audio-playback)를 참고했다. 음악 세 곡은 Ogg 스트림으로 전환하고 짧은 효과음은 여러 채널에서 함께 재생한다. 이번에 추가한 음악과 녹음 효과음은 Sound로 생성해 게임용으로 편집했다.
+
+## 북문 이후의 여정
+
+- [게임 속 진행 속도와 완급](https://www.gamedeveloper.com/design/pacing-problems-in-game-design)을 참고해 지역마다 세 번씩 전투를 이어갈지 쉬어 갈지 선택하게 했다. 종을 찾아 여는 시련은 건너뛸 수 있다.
+- [근접전의 적 설계](https://www.gamedeveloper.com/design/enemy-design-and-enemy-ai-for-melee-combat-systems)를 참고했다. 보스마다 공격 전에 다른 동작을 하고 바닥의 위험 표시와 실제 피격 범위는 같은 좌표에서 계산한다.
+- [그단스크 항구의 기중기](https://nmm.pl/en/crane/historia-obiektu/)와 [메트로폴리탄 미술관의 장미창 도안](https://www.metmuseum.org/art/collection/search/17499)을 참고해 부두의 목조 설비와 길드 정면의 원형 창 형태를 잡았다.

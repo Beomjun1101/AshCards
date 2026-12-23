@@ -33,6 +33,8 @@ var _cursor := Input.MOUSE_MODE_VISIBLE
 
 
 func setup(city: Node, font: Font) -> void:
+	stock.clear()
+	sold.clear()
 	_city = city
 	_font = font
 	size = Vector2(480,270)

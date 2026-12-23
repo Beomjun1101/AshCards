@@ -14,6 +14,11 @@ const SHADOWS := [
 	Vector2(0.138,0.09), Vector2(0.155,0.107), Vector2(0.183,0.138),
 ]
 
+const ELITE_KIND := [-1,1,4,0,5,2]
+const ELITE_SCALE := [1.0,1.16,1.10,1.16,1.18,1.12]
+const ELITE_CREST := [0.0,0.79,0.84,0.88,0.94,1.12]
+var _models: RefCounted
+var _rulers := {}
 var warden := Node3D.new()
 var _templates: Array[Dictionary] = []
 var _slots: Array[Dictionary] = []
@@ -32,10 +37,13 @@ func build(world: Node2D, models: RefCounted, material: ShaderMaterial) -> void:
 		_place(self, meshes[key], material, Vector3(at.x, 0, at.y))
 
 	_material = material
+	_models = models
 	# Each joint has one shared mesh per kind, even with several identical
 	# enemies on screen. Only poses and weapon pivots are per combatant.
 	for kind in KINDS.size():
 		_templates.append(_template(models.faces_for(KINDS[kind]), SHADOWS[kind]))
+	if world.chapter>0:
+		_elite_template(world.chapter)
 	add_child(warden)
 	sync(world)
 
@@ -53,13 +61,20 @@ func _template(faces: Array, footprint: Vector2) -> Dictionary:
 	return {"parts":parts,"shadow":_mesh([],Vector3.ZERO,footprint)}
 
 
-func _build_rig(parent: Node3D, kind: int) -> Dictionary:
-	var model := _templates[kind]
+func _elite_template(style: int) -> Dictionary:
+	if not _rulers.has(style):
+		_rulers[style] = _template(_models.elite_faces(style),SHADOWS[ELITE_KIND[style]])
+	return _rulers[style]
+
+
+func _build_rig(parent: Node3D, kind: int, style: int) -> Dictionary:
+	var model := _templates[kind] if style==0 else _elite_template(style)
 	var actor := Node3D.new()
 	var torso := Node3D.new()
 	var joints := {}
 	parent.add_child(actor)
 	actor.add_child(torso)
+	actor.scale = Vector3.ONE*ELITE_SCALE[style]
 	# Keep the shadow level even when the body leans forward to strike.
 	_place(actor, model.shadow, _material, Vector3.ZERO)
 	for joint in model.parts:
@@ -95,12 +110,15 @@ func sync(world: Node2D) -> void:
 				slot.kind = -1
 			continue
 		var member: Dictionary = members[i]
-		var kind: int = member.kind
+		var style: int = member.get("elite",0)
+		var kind: int = member.kind if style==0 else KINDS.size()+style
+		if style>0:
+			member.crest = ELITE_CREST[style]
 		if kind != slot.kind:
 			if slot.kind >= 0:
 				slot.variants[slot.kind].actor.visible = false
 			if not slot.variants.has(kind):
-				slot.variants[kind] = _build_rig(host,kind)
+				slot.variants[kind] = _build_rig(host,member.kind,style)
 			slot.kind = kind
 			slot.variants[kind].actor.visible = true
 			slot.variants[kind].progress = 0.0
@@ -115,16 +133,17 @@ func _pose(rig: Dictionary, member: Dictionary, time: float, index: int) -> void
 	var limbs: Dictionary = rig.limbs
 	var body: Node3D = rig.body
 	var stride: float = member.stride
-	var progress := 0.0
+	var charge: float = member.get("charge",0.0)
+	var progress := charge
 	if member.windup>0.0:
 		progress = 1.0-clampf(member.windup/maxf(member.windup_max,0.001),0.0,1.0)
-	elif rig.progress>0.7 and member.stun<=0.0:
+	elif progress<=0.0 and rig.progress>0.7 and member.stun<=0.0:
 		rig.release = time
 	rig.progress = progress
 	# Ease out of the blow independently of the combatant's recovery period.
 	var lift := sin(progress*PI)
 	var strike := smoothstep(0.64,0.975,progress)
-	if member.windup<=0.0 and time>=rig.release:
+	if progress<=0.0 and time>=rig.release:
 		strike = 1.0-smoothstep(0.0,0.235,time-rig.release)
 	var stagger := clampf(member.stun*5.0,0.0,1.0)
 	var recoil := smoothstep(0.0,0.15,member.flash)
@@ -174,11 +193,41 @@ func _pose(rig: Dictionary, member: Dictionary, time: float, index: int) -> void
 			limbs.left_arm.rotation.x = -stride*0.2+lift*1.18+strike*0.5
 			limbs.left_arm.rotation.z = -lift*0.39
 			limbs.mace.rotation.x = -0.22-0.38*lift-1.64*strike
+	if member.get("elite",0)>0:
+		_elite_pose(limbs,body,member.elite,beat,charge)
 	body.rotation.x += 0.19*recoil-0.15*stagger
 	body.rotation.z = -0.091*recoil+sin(beat*6.2)*stagger*0.064
 	if member.kind!=4:
 		limbs.left_arm.rotation.x -= 0.34*stagger
 		limbs.right_arm.rotation.x -= 0.29*stagger
+
+
+func _elite_pose(limbs: Dictionary, body: Node3D, style: int, beat: float, charge: float) -> void:
+	var force := sin(charge*PI)
+	match style:
+		1:
+			body.rotation.y = -0.33*force
+			limbs.halberd.rotation.z = -0.33+0.98*force
+			limbs.left_arm.rotation.x += 0.39*force
+		2:
+			var spread := 0.32+0.085*sin(beat*2.8)-force*0.70
+			limbs.mirror_left.rotation.z = spread
+			limbs.mirror_right.rotation.z = -spread
+			limbs.mirror_left.rotation.y = -0.12-force*0.46
+			limbs.mirror_right.rotation.y = 0.12+force*0.46
+		3:
+			body.rotation.y = sin(beat*2.2)*0.074
+			limbs.left_arm.rotation.z = -0.32-force*0.94
+			limbs.right_arm.rotation.z = 0.32+force*0.94
+		4:
+			body.rotation.y -= 0.39*force
+			limbs.left_arm.rotation.z -= 0.7*force
+			limbs.left_arm.rotation.x += 0.72*force
+		5:
+			limbs.wheel.rotation.z = beat*0.42+smoothstep(0,1,charge)*TAU
+			limbs.wheel.scale = Vector3.ONE*(1.0+0.17*force)
+			limbs.left_arm.rotation.z = -0.23-0.94*force
+			limbs.right_arm.rotation.z = 0.23+0.94*force
 
 
 # The archer's strings and arms have local unit length on Y. Only their

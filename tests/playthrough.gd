@@ -172,5 +172,9 @@ func _run() -> void:
 	assert(city.cleared() and fight.kills==18)
 	assert(_walk(city.EXIT) and city.won)
 	assert(attacks.size()==7 and casts.size()==7 and fight.perfects>0)
+	_finish()
+
+
+func _finish() -> void:
 	print("PASS: 7 battles, 18 enemies, chest, 2 shop upgrades, perfect dodge, north gate in ",ticks," physics ticks")
 	quit()
