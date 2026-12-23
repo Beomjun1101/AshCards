@@ -54,6 +54,7 @@ var break_left := 0
 
 func begin(game: Node, index: int) -> void:
 	city = game
+	city.links.clear()
 	if chanting:
 		city.sound.ritual(false)
 	chanting = false
@@ -168,7 +169,7 @@ func dodge_duration() -> float:
 
 
 func dodge() -> void:
-	if dodge_cd>0 or city.field.active("caught"):
+	if dodge_cd>0:
 		return
 	var x := int(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT))-int(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT))
 	var y := int(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN))-int(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))

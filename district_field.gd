@@ -3,15 +3,15 @@ extends "res://field_overlay.gd"
 # The same spatial queries drive scouting cards, relics and enemy diversions.
 const DIRECTIONS := [Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN]
 const NAMES := {
-	"pool":"물웅덩이", "ash":"잿불", "trap":"덫", "coin":"동전", "chest":"보물함",
+	"pool":"물웅덩이", "chest":"보물함",
 	"shrine":"성소", "bridge":"나무다리", "lamp":"등불", "darklamp":"꺼진 등불", "barrel":"나무통",
 	"gate":"철문", "inn":"여관", "shop":"시장", "tower":"종탑", "forge":"대장간", "arch":"주랑",
 	"window":"창문", "wall":"외벽", "patrol":"순찰지", "unknown":"미답지", "fork":"갈림길",
 	"deadend":"막힌 길", "start":"출발점", "exit":"출구", "enemy":"그림자", "lastenemy":"적의 잔상",
 	"previous":"이전 위치", "me":"내 위치", "mark":"귀환점", "front":"정면", "rear":"뒤쪽", "left":"왼쪽", "right":"오른쪽"
 }
-const COLORS := {"pool":Color("#6498b5"),"ash":Color("#c06e4d"),"trap":Color("#d5726a"),
-	"bell":Color("#dbbd6b"),"coin":Color("#dbb25b"),"chest":Color("#d1954a"),"shrine":Color("#7bcea8"),
+const COLORS := {"pool":Color("#6498b5"),
+	"bell":Color("#dbbd6b"),"chest":Color("#d1954a"),"shrine":Color("#7bcea8"),
 	"spring":Color("#8ebfa1"),"snare":Color("#ad998a"),"lure":Color("#ae9bc6"),
 	"ember":Color("#f6955d"),"scorch":Color("#ed7945"),"screen":Color("#514c60"),"barrier":Color("#948782"),
 	"bridge":Color("#9b8265"),"mark":Color("#d19660"),"lamp":Color("#f0b66a")}
@@ -83,10 +83,6 @@ func setup(game: Node) -> void:
 	if city.chapter>0:
 		city.OuterMaps.populate(self,city.chapter)
 		return
-	for p in [Vector2(11.45,24.15),Vector2(9.1,22.43),Vector2(13.16,21.67),
-			Vector2(10.48,16.88),Vector2(12.9,13.2),Vector2(9.1,12.6),Vector2(15.2,17.5),
-			Vector2(11,26.7),Vector2(5.4,22.6),Vector2(18.1,18.7),Vector2(6.8,13.7)]:
-		_item("coin",p)
 	_item("chest",Vector2(11.52,23.35),1)
 	_item("chest",Vector2(11.58,26.55),2)
 	_item("chest",Vector2(7.38,22.46),3)
@@ -107,19 +103,9 @@ func setup(game: Node) -> void:
 	_item("chest",Vector2(4.46,8.54),1)
 	for p in [Vector2(17.15,21.24),Vector2(42.65,15.38),Vector2(32.75,9.59),Vector2(16.74,34.8),Vector2(30.4,22.7)]:
 		_item("shrine",p)
-	for p in [Vector2(19.67,22.47),Vector2(10.29,32.5),Vector2(14.35,35.16),Vector2(21.56,34.53),
-			Vector2(26.59,35.3),Vector2(38.05,34.55),Vector2(39.4,33.33),Vector2(46.55,29.34),
-			Vector2(30.5,21.44),Vector2(35.47,22.63),Vector2(42.46,19.7),Vector2(41.47,11.68),
-			Vector2(21.1,9.5),Vector2(24.62,8.54),Vector2(33.36,8.95),Vector2(37.27,9.47),
-			Vector2(11.48,8.57),Vector2(11.48,6.5),Vector2(8.45,6.22),Vector2(5.53,9.6)]:
-		_item("coin",p)
 	for p in [Vector2(10.59,21.58),Vector2(11.74,18.52),Vector2(14.0,13.38),Vector2(8.2,22.47),Vector2(30.62,30.5),Vector2(36.57,21.61)]:
 		_item("pool",p)
 		_item("bridge",p+Vector2(0.12,0.39))
-	for p in [Vector2(11.83,22.89),Vector2(9.12,18.44),Vector2(11.35,14.6),Vector2(12.46,10.38),Vector2(41.56,17.3),Vector2(43.78,11.68),Vector2(41.6,7.37),Vector2(32.74,35.38)]:
-		_item("ash",p)
-	for p in [Vector2(11.56,20.9),Vector2(12.33,15.5),Vector2(10.78,11.14),Vector2(15.43,21.57),Vector2(23.7,8.6),Vector2(41.64,18.67),Vector2(32.45,34.35),Vector2(38.4,22.5)]:
-		_item("trap",p)
 
 
 func _site(kind: String, at: Vector2) -> void:
@@ -385,7 +371,7 @@ func _action(op: String, key: String, combat: bool) -> void:
 		"lure","spring","screen","trap","snare","scorch":
 			_zone("snare" if op=="trap" else op, at, duration+2.0)
 		"barrier": _zone("barrier",city.player+away*0.4,duration)
-		"take","open","disarm","pull":
+		"open","disarm","pull":
 			if key=="":
 				if op=="pull":
 					_shift_enemy(-away,0.57)
@@ -399,9 +385,6 @@ func _action(op: String, key: String, combat: bool) -> void:
 				return
 			match op:
 				"open": _chest(item,true)
-				"take":
-					item.active = false
-					coins += 1
 				"pull":
 					item.pos = _travel(city.player,_direction("front")*0.32)
 					if item.kind=="chest" and city.tracking==4:
@@ -409,17 +392,18 @@ func _action(op: String, key: String, combat: bool) -> void:
 				"disarm":
 					item.active = false
 					tell(NAMES[key]+" 제거")
-		"purge","magnet","sweep","splash":
+		"magnet","sweep":
+			enable(op,15.0)
+		"purge":
 			for item in items:
-				if not item.active or city.player.distance_to(item.pos) > (6.0 if op=="sweep" else 3.5):
-					continue
-				if item.kind=="coin" and op in ["sweep","magnet"]:
+				if item.kind=="pool" and city.player.distance_to(item.pos)<=3.5:
 					item.active = false
-					coins += 1
-				if item.kind in ["pool","ash","trap"] and (op=="purge" or (op=="splash" and item.kind=="ash")):
-					item.active = false
-			if op=="splash" and combat:
+			enable("ward",duration)
+		"splash":
+			if combat:
 				_shift_enemy(away,0.35)
+			else:
+				enable("bridge",duration)
 		"shield": city.shield_time = 4.0*range_scale
 		"heal": city.player_hp = mini(city.player_hp+1,city.PLAYER_MAX_HP)
 		"fullheal": city.player_hp = city.PLAYER_MAX_HP
@@ -439,8 +423,7 @@ func _action(op: String, key: String, combat: bool) -> void:
 			city.stun_time = 7.0 if op=="stasis" else 2.0
 			city.enemy_windup = 0.0
 		"cleanse":
-			for effect in ["mired","hurt","caught"]:
-				timers[effect] = 0.0
+			timers["mired"] = 0.0
 			enable("cleanse",2.0)
 		"reverse": city.enemy = _safe(target("lastenemy"))
 		"brake":
@@ -550,26 +533,9 @@ func _touch_items() -> void:
 		if d>0.32:
 			continue
 		match item.kind:
-			"coin":
-				coins += 1
-				item.active = false
-				city.sound.cue("coin")
-				tell("동전 +1",1.15)
 			"pool":
 				if not protected and not on_planks and not active("bridge"):
 					enable("mired",0.55)
-			"ash":
-				if not protected and not active("hurt"):
-					wound(false)
-					enable("hurt",2.0)
-					tell("잿불을 피하세요")
-			"trap":
-				if not protected and not active("anchor"):
-					item.active = false
-					city.velocity = Vector2.ZERO
-					city.sound.cue("trap")
-					enable("caught",1.1)
-					tell("발목이 덫에 걸렸다",1.1)
 
 
 func _tick_zones(delta: float) -> void:
@@ -645,7 +611,7 @@ func tick(delta: float) -> void:
 
 
 func movement(speed: float, forward: bool) -> float:
-	if active("caught") or active("brake"):
+	if active("brake"):
 		return 0.0
 	if active("mired"):
 		speed *= 0.41

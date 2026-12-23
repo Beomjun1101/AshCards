@@ -18,7 +18,8 @@ const LEGEND := [
 	["Space","이동 방향으로 회피 · 가만히 있으면 뒤로"],
 	["F  /  C  /  V","상점과 보물함 이용 · 도감 · 카드 보상"],
 	["Esc  /  M  /  B","일시 정지 · 전체 소리 · 배경음악"],
-	["G  /  H  /  I","길 안내 · 약병 사용 · 장비 강화"]
+	["G  /  H  /  I","길 안내 · 약병 사용 · 장비 강화"],
+	["K  /  T","덱 편집과 승리 보상 · 길잡이 켜기 / 끄기"]
 ]
 
 var city: Node
@@ -329,7 +330,7 @@ func _help_page() -> void:
 	_txt(357,42,"Esc   돌아가기",BRASS)
 	_bar(60,53,360,1,PATINA)
 	for i in LEGEND.size():
-		var y := 70+i*17
+		var y := 68+i*15
 		_txt(60,y,LEGEND[i][0],BRASS)
 		_txt(184,y,LEGEND[i][1],PAPER)
 	_bar(60,214,360,1,PATINA)
@@ -384,7 +385,7 @@ func _gate_keys(x: int, y: int) -> void:
 		reward = "V  미수령 카드 선택"
 	elif not city.loot.options(4).is_empty():
 		reward = "V  레전더리 선택"
-	_txt(x,y,"K  보관함     "+reward+"     Esc  거리로",BRASS)
+	_txt(x,y,"K  덱 편집     "+reward+"     Esc  거리로",BRASS)
 
 
 func _choice_page() -> void:

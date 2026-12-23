@@ -11,10 +11,10 @@ const EFFECTS := {
 	"barrier": "앞을 막아 적의 접근과 공격을 차단한다",
 	"disarm": "적의 공격을 끊고 잠시 무장을 해제한다",
 	"pull": "적을 내 쪽으로 끌어당긴다",
-	"purge": "주변의 물웅덩이와 잿불, 덫을 없앤다",
-	"magnet": "주변 동전을 모두 줍는다",
-	"sweep": "먼 곳의 동전까지 한꺼번에 줍는다",
-	"splash": "잿불을 끄고 적을 밀어낸다",
+	"purge": "주변 웅덩이를 없애고 물살을 견딘다",
+	"magnet": "15초 안에 다음 적 처치 시 동전 +1",
+	"sweep": "15초 안에 다음 적 처치 시 동전 +3",
+	"splash": "물살로 적을 밀어낸다",
 	"shield": "다음 피해를 한 번 막는다",
 	"heal": "체력을 1 회복한다",
 	"fullheal": "체력을 모두 회복한다",
@@ -45,9 +45,9 @@ const EFFECTS := {
 	"scan": "적의 체력과 공격 시점을 읽는다",
 	"silence": "소리를 죽여 적의 감지 범위를 줄인다",
 	"stride": "앞으로 움직일 때 더 빨라진다",
-	"ward": "물웅덩이와 잿불, 덫을 무시한다",
+	"ward": "물웅덩이에서 속도를 유지한다",
 	"bridge": "물웅덩이에서도 느려지지 않는다",
-	"anchor": "밀려나지 않고 덫에 걸리지 않는다",
+	"anchor": "밀려나지 않는다",
 	"wallhide": "벽에 붙으면 적의 눈을 피한다",
 	"wet": "적을 적셔 속도를 늦추고 감전을 유도한다",
 	"root": "적의 발을 묶어 이동을 막는다",
@@ -111,7 +111,6 @@ static func explain(action: String, combat: bool) -> String:
 		"screen": return place + "에 몸을 숨기는 연막을 펼친다"
 		"trap", "snare": return place + "에 적을 기절시키는 덫을 놓는다"
 		"scorch": return place + "에 초당 피해 1을 주는 불길을 낸다"
-		"take": return "가까운 " + obj + " 한 개 줍는다"
 		"open": return "원격 개봉 · 카드가 없으면 동전 4개"
 		"disarm": return "가까운 " + obj + " 없앤다"
 		"pull": return "가까운 " + obj + " 내 앞으로 끌어온다"

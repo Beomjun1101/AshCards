@@ -31,7 +31,6 @@ func build(field: Node, material: ShaderMaterial) -> void:
 
 
 func sync(field: Node) -> void:
-	var time := Time.get_ticks_msec() * 0.001
 	for i in pieces.size():
 		var item: Dictionary = field.items[i]
 		var piece := pieces[i]
@@ -39,10 +38,7 @@ func sync(field: Node) -> void:
 		if not piece.visible:
 			continue
 		var pos: Vector2 = item.pos
-		var coin: bool = item.kind == "coin"
-		piece.position = Vector3(pos.x, 0.17 + 0.021*sin(time*2.6+i) if coin else 0.0, pos.y)
-		if coin:
-			piece.rotation = Vector3(PI*0.5,time*1.55+i,0)
+		piece.position = Vector3(pos.x,0.0,pos.y)
 
 
 func _model(kind: String, rank: int) -> ArrayMesh:
@@ -51,10 +47,6 @@ func _model(kind: String, rank: int) -> ArrayMesh:
 	match kind:
 		"chest":
 			_chest(TRIM[rank-1])
-		"coin":
-			_round(0.052,0.052,-0.009,0.009,BRONZE,12,JEWEL)
-			_round(0.04,0.04,-0.01,0.01,Color("#a46232"),12,JEWEL)
-			_box(Vector3(0,0,0),Vector3(0.014,0.026,0.054),Color("#ecc272"),JEWEL)
 		"shrine":
 			_round(0.171,0.171,0.002,0.003,IRON,8,SHADOW)
 			_round(0.148,0.123,0,0.065,STONE,8)
@@ -82,23 +74,6 @@ func _model(kind: String, rank: int) -> ArrayMesh:
 			_round(0.34,0.34,0.003,0.004,Color("#2f4b5e"),16)
 			for i in 6:
 				_box(Vector3(sin(i*3.6)*0.137,0.006,i*0.071-0.177),Vector3(0.117,0.001,0.009),Color("#779196"))
-		"ash":
-			_round(0.35,0.337,0.002,0.012,Color("#302c36"),14)
-			for i in 17:
-				var radius := sqrt(i/17.0)*0.29
-				var c := Color("#b24924") if i%3 else Color("#793222")
-				_box(Vector3(cos(i*2.4)*radius,0.013,sin(i*2.4)*radius),
-					Vector3(0.063,0.013+0.009*(i%3),0.035),c,JEWEL)
-		"trap":
-			_round(0.329,0.35,0.002,0.026,IRON,16)
-			_round(0.293,0.293,0.026,0.027,Color("#25262b"),16)
-			_round(0.109,0.097,0.027,0.046,BRONZE.darkened(0.29),8)
-			for i in 16:
-				var p := Vector3.BACK.rotated(Vector3.UP,i*TAU/16)
-				var edge := p.cross(Vector3.UP)*0.048
-				var a := p*0.326+Vector3.UP*0.026
-				var tip := p*0.251+Vector3.UP*0.10
-				_face(a-edge,a+edge,tip,tip,STONE)
 		"bridge":
 			for i in 7:
 				_box(Vector3(0,0.028,(i-3)*0.118), Vector3(0.66+sin(i)*0.06,0.044,0.109),

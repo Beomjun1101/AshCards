@@ -153,7 +153,6 @@ func _draw_chart(field: Node, enemy_known: bool) -> void:
 			match item.kind:
 				"chest": draw_rect(Rect2(p, Vector2(2, 2)), hue)
 				"shrine": _cross(p, hue, 1)
-				"coin": draw_rect(Rect2(p, Vector2.ONE), hue.lightened(0.2))
 				_: draw_rect(Rect2(p, Vector2.ONE), hue)
 	if game.hall.inside:
 		for key in game.hall.fixtures:

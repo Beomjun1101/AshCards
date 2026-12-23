@@ -87,7 +87,7 @@ const EPIC_CHANCE := [0,25,60,100]
 const UNIQUE_CHANCE := [30,60,100]
 const KEYS := ["run_seed","owned","seen","first_chest","common_misses","rare_misses",
 	"unique_misses","direct","epic_roll","epic_claimed","unique_ready","unique_claimed",
-	"boss_done","phase_two","phase_hit","legend_id","defeated"]
+	"boss_done","phase_two","phase_hit","legend_id","defeated","drafts","lessons"]
 const Achievements = preload("res://cards/achievements.gd")
 
 var city: Node
@@ -109,6 +109,9 @@ var phase_two := false
 var phase_hit := false
 var legend_id := 0
 var defeated := {}
+var drafts := []
+# Tutorial flags are shared across checkpoints. 4 = arranged, 8 = picked.
+var lessons := 0
 var receipt := ""
 var receipt_time := 0.0
 
@@ -116,6 +119,8 @@ var receipt_time := 0.0
 func start(world: Node, starter: int, seed_value := randi()) -> void:
 	city = world
 	run_seed = seed_value
+	drafts = []
+	lessons = 0
 	owned = [starter]
 	if starter not in seen:
 		seen.append(starter)
@@ -152,7 +157,7 @@ func _rng(key: String) -> RandomNumberGenerator:
 func _draw(pool: Array, rng: RandomNumberGenerator) -> int:
 	var eligible := []
 	for id in pool:
-		if id not in owned:
+		if id not in owned and not drafts.any(func(row): return id in row):
 			eligible.append(id)
 	return 0 if eligible.is_empty() else eligible[rng.randi_range(0,eligible.size()-1)]
 
@@ -196,6 +201,40 @@ func defeat(m: Dictionary) -> void:
 	if _acquire(_draw(range(1,201),rng)):
 		common_misses = 0
 		city.sound.cue("chest")
+
+
+# Each offer has a partner for the current hand and two ways to pivot.
+func offer() -> void:
+	var rng := _rng("offer/%d" % city.fight.wave)
+	var pool := range(1,201)
+	var choices := []
+	var groups := []
+	var hand := []
+	for i in 5:
+		var card = city.loadout.card_at(i)
+		if card:
+			hand.append(city.Links.group(card))
+	while choices.size()<3:
+		var id := _draw(pool,rng)
+		if not id:
+			break
+		pool.erase(id)
+		var family: int = city.Links.style(city.library.Battle.PLANS[id]) >> 1
+		if family in groups or (choices.is_empty() and family not in hand):
+			continue
+		choices.append(id)
+		groups.append(family)
+	if choices.size()==3:
+		drafts.append(choices)
+
+
+func choose(id: int) -> bool:
+	if not city.can_collect() or drafts.is_empty() or id not in drafts[0] or not _acquire(id):
+		return false
+	drafts.pop_front()
+	lessons |= 8
+	city._save_checkpoint()
+	return true
 
 
 func chest(index: int, remote: bool) -> void:
@@ -278,17 +317,37 @@ func claim(id: int) -> bool:
 
 
 func equip(id: int, slot: int) -> bool:
-	if not city.can_collect() or not (city.shop.visible or city.at_gate()) or id not in owned:
+	if not city.can_collect() or not (city.shop.visible or city.at_gate() or city.collection.editing()) or id not in owned or slot not in range(5):
 		return false
 	var card = city.library.by_id(id)
 	for i in 5:
 		if city.loadout.card_at(i)==card:
-			return false
+			return swap_slots(i,slot)
 	if not city.loadout.equip(slot,card):
 		return false
+	lessons |= 4
 	city.selected_slot = slot
 	city.card_arm.queue_redraw()
 	receipt_time = 0.0
+	city._save_checkpoint()
+	return true
+
+
+func swap_slots(a: int,b: int) -> bool:
+	var other = city.loadout.card_at(b)
+	if a==b or not other:
+		return false
+	var hand = city.loadout
+	var card = hand.card_at(a)
+	hand.equip(a,null)
+	hand.equip(b,card)
+	hand.equip(a,other)
+	var wait: float = city.cooldowns[a]
+	city.cooldowns[a] = city.cooldowns[b]
+	city.cooldowns[b] = wait
+	city.selected_slot = b
+	lessons |= 4
+	city.card_arm.queue_redraw()
 	city._save_checkpoint()
 	return true
 
@@ -313,6 +372,16 @@ func restore(state: Dictionary) -> void:
 
 
 static func valid(state: Dictionary, slots: Array) -> bool:
+	if not state.get("drafts") is Array or state.drafts.size()>3 or not state.get("lessons") is int:
+		return false
+	var reserved := {}
+	for row in state.drafts:
+		if not row is Array or row.size()!=3:
+			return false
+		for id in row:
+			if not id is int or id<1 or id>200 or reserved.has(id):
+				return false
+			reserved[id] = true
 	for key in ["run_seed","common_misses","rare_misses","unique_misses","epic_roll","legend_id"]:
 		if not state.get(key) is int:
 			return false
@@ -337,6 +406,6 @@ static func valid(state: Dictionary, slots: Array) -> bool:
 		if card and card.catalog_id not in state.owned:
 			return false
 	for id in state.owned:
-		if id not in state.seen:
+		if id not in state.seen or reserved.has(id):
 			return false
 	return state.legend_id==0 or (state.legend_id in range(321,331) and state.legend_id in state.owned)

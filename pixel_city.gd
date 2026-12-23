@@ -47,11 +47,15 @@ var encounters: Array = Combat.WAVES
 var display := SubViewport.new()
 var fight := Combat.new()
 const Loot = preload("res://cards/loot.gd")
+const FX = preload("res://cards/spell_fx.gd")
+const Links = preload("res://cards/resonance.gd")
+var links := Links.new()
 var loot := Loot.new()
 var collection := preload("res://collection.gd").new()
 var left_gate := false
 var receipt: Label
 var shop := preload("res://shop.gd").new()
+var mentor := preload("res://tutorial.gd").new()
 var battle_hud := preload("res://combat_hud.gd").new()
 const Record = preload("res://journey_record.gd")
 var menu := preload("res://journey_menu.gd").new()
@@ -301,6 +305,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if collection.visible:
 		collection.handle(key)
 		return
+	if key==KEY_K and can_collect() and not at_gate():
+		collection.open_storage("shop" if shop.visible else "street")
+		return
 	if key==KEY_V and can_collect():
 		collection.open_rewards()
 		return
@@ -315,6 +322,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			codex.hide()
 		else:
 			codex.handle_key(key)
+		return
+	if key==KEY_T and practice_id==0 and player_hp>0 and not won:
+		mentor.toggle()
+		return
+	if key in [KEY_K,KEY_V]:
+		field.tell("전투 후 덱과 보상을 열 수 있어요" if in_combat else ("건물을 나가면 덱을 열 수 있어요" if hall.inside else "잠시 후 다시 눌러 주세요"),1.4)
 		return
 	if key==KEY_I and hall.current==0 and practice_id==0 and not in_combat and player_hp>0 and not won and chapter_delay<=0 and active_cast_slot<0:
 		menu.open("gear")
@@ -388,6 +401,8 @@ func _tick_timers(delta: float) -> void:
 	hidden_time = maxf(0.0, hidden_time - delta)
 	reveal_time = maxf(0.0, reveal_time - delta)
 	strike_time = maxf(0.0,strike_time-delta)
+	links.tick(delta)
+	mentor.recap = maxf(0,mentor.recap-delta)
 	field.tick(delta)
 	light_time = maxf(0.0, light_time - delta)
 	light_rise = move_toward(light_rise, 1.0 if light_time > 0.0 else 0.0, delta * 5.8)
@@ -479,6 +494,8 @@ func _move_player(delta: float) -> void:
 	velocity = velocity.move_toward(direction * speed * (1.55 if haste_time > 0.0 else 1.0), 12.0 * delta)
 	var last := player
 	player = _slide(player, velocity * delta, 0.11)
+	if player!=last and not practice_id:
+		loot.lessons |= mentor.WALK
 	foot_distance += player.distance_to(last)
 	if foot_distance>0.52:
 		foot_distance = 0.0
@@ -501,9 +518,11 @@ func _request_cast(slot: int) -> void:
 		return
 	var card := loadout.card_at(slot)
 	if card == null:
+		field.tell("%d번은 빈칸이에요   ·   K 덱 편집" % (slot+1),1.2)
 		return
 	selected_slot = slot
 	if cooldowns[slot] > 0.0:
+		field.tell("%s   ·   %.1f초 뒤 사용 가능" % [card.title,cooldowns[slot]],0.7)
 		return
 	if card.explore.size()==1 and not in_combat:
 		field.tell("전투 중에만 사용할 수 있다")
@@ -511,6 +530,7 @@ func _request_cast(slot: int) -> void:
 	cooldowns[slot] = card.cooldown-(1.0 if in_combat and 9 in gifts else 0.0)
 	active_cast_slot = slot
 	cast_card = card
+	card_arm.combat_cast = in_combat
 	sound.cue("cast")
 	cast_age = 0.0
 
@@ -527,15 +547,20 @@ func _release_card() -> void:
 		if cast_card.explore.size()==1:
 			cooldowns[active_cast_slot] = 0.0
 			return
+		if not practice_id:
+			loot.lessons |= mentor.EXPLORE
 		field.tell(cast_card.explore[0],1.8)
 		if hall.inside:
 			hall.attune(self)
 		field.run(cast_card.explore,cast_card.rank,false)
 		return
+	if not practice_id:
+		loot.lessons |= mentor.ATTACK
 	fight.shot_index = fight.target
 	shot_card = cast_card
 	shot_tint = cast_card.tint
 	shot_damage = cast_card.power + field.shot_bonus() + weapon_level + fight.bonus()
+	shot_damage += links.cast(self,cast_card)
 	if active_cast_slot==fight.blessed_slot:
 		shot_damage += 4
 		sound.cue("bell")
@@ -608,6 +633,12 @@ func _damage_enemy(amount: int, index := -1) -> void:
 		if 7 in gifts and fight.kills%3==0:
 			player_hp = mini(PLAYER_MAX_HP,player_hp+1)
 		var bounty := 2 if m.kind in [0,1,2,5] else 1
+		if chapter==0 and fight.wave==0 and not hall.inside:
+			bounty += 1
+		if field.active("magnet") or field.active("sweep"):
+			bounty += 3 if field.active("sweep") else 1
+			field.timers.erase("magnet")
+			field.timers.erase("sweep")
 		field.coins += bounty
 		fight.earned += bounty
 		field.tell("%s 처치 · 동전 +%d" % [m.name,bounty],1.1)
@@ -641,6 +672,8 @@ func _damage_enemy(amount: int, index := -1) -> void:
 			loot.boss_win()
 		_save_checkpoint()
 		return
+	if chapter==0 and fight.wave in [0,2,4]:
+		loot.offer()
 	chapter_delay = 1.45
 	if chapter>0:
 		if encounters[fight.wave+1][3]==encounters[fight.wave][3] and not encounters[fight.wave+1][5]:
@@ -752,35 +785,32 @@ func visible_sprites() -> Array[Dictionary]:
 
 func _draw_fire_trail(props: Array[Dictionary]) -> void:
 	var t := clampf((shot_age + render_fraction) / shot_duration, 0.0, 1.0)
+	if not fiery_shot:
+		FX.trail(self,props,t)
+		return
 	for step in 6:
 		var path := t - step * 0.115
 		if path < 0.0:
 			continue
 		var lift := lerpf(0.37, 0.27, path) + sin(path * PI) * 0.075
 		var point := shot_origin.lerp(shot_target,path)
-		if not fiery_shot:
-			var spread := sin(path * PI)*0.117
-			var side := (shot_target-shot_origin).normalized().orthogonal()
-			if shot_card.battle.has("triple") or shot_card.battle.has("storm"):
-				for signum in [-1,1]:
-					props.append({"position":point+side*spread*signum,"image":SPARK,"tint":shot_tint,
-						"height":0.075-step*0.009,"elevation":lift+0.06,"opacity":1.0-step*0.13})
-			else:
-				point += side * spread * sin(path*TAU)
-				lift += 0.04 * cos(path*TAU)
 		props.append({"position": point,
-			"image": FIREBALL if step == 0 and fiery_shot else SPARK, "emissive": true, "tint": shot_tint,
+			"image": FIREBALL if step == 0 else SPARK, "emissive": true, "tint": shot_tint,
 			"height": 0.123 if step == 0 else 0.057 - step * 0.008, "elevation": lift,
 			"opacity": 1.0 - float(step) * 0.13})
 
 
 func _draw_fire_impact(props: Array[Dictionary]) -> void:
 	var t := clampf(1.0 - (fire_effect - render_fraction) / IMPACT_TIME, 0.0, 1.0)
-	props.append({"position": fire_impact, "image": IMPACT if fiery_shot else SPARK, "emissive": true, "tint": shot_tint,
+	if not fiery_shot:
+		FX.impact(self,props,t)
+		return
+	props.append({"position": fire_impact, "image": IMPACT, "emissive": true, "tint": shot_tint,
 		"height": lerpf(0.22, 0.48, 1.0 - pow(1.0 - t, 3.0)), "elevation": 0.15,
 		"opacity": pow(1.0 - t, 1.6)})
-	for index in 9:
-		var direction := Vector2.from_angle(index * TAU / 9.0 + 0.22)
+	var count := 9+shot_card.rank+shot_card.catalog_id%3
+	for index in count:
+		var direction := Vector2.from_angle(index * TAU / count + shot_card.catalog_id*0.22)
 		var speed := 0.26 + float(index % 4) * 0.10
 		var lift := 0.30 + sin(t * PI * 0.85) * (0.10 + float(index % 3) * 0.05)
 		props.append({"position": fire_impact + direction * speed * t, "image": SPARK,
@@ -917,8 +947,8 @@ func _build_hud() -> void:
 		card_labels.append(_label(layer, Vector2(12, 244 if slot==0 else 228)))
 	controls = _label(layer, Vector2.ZERO, Color("#c6c7c6"))
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	controls.text = "WASD 이동   1~5 카드   F 조사"
-	controls.text += "\nG 여정   I 장비   C 도감   V 보상"
+	controls.text = "WASD 이동   1~5 카드   F 조사   T 안내"
+	controls.text += "\nK 덱  G 길  I 장비  C 도감  V 보상"
 	controls.position = Vector2(468.0 - controls.get_combined_minimum_size().x, 10)
 	card_arm = CardArm.new()
 	card_arm.loadout = loadout
@@ -933,6 +963,8 @@ func _build_hud() -> void:
 	layer.add_child(crosshair)
 	layer.add_child(battle_hud)
 	battle_hud.setup(self,HUD_FONT)
+	layer.add_child(mentor)
+	mentor.setup(self,HUD_FONT)
 	layer.add_child(shop)
 	shop.visibility_changed.connect(_shop_changed)
 	layer.add_child(codex)
@@ -1044,6 +1076,8 @@ func _update_hud() -> void:
 	if controls.visible and not practice:
 		if loot.receipt_time>0:
 			receipt.text = loot.receipt
+		elif not loot.drafts.is_empty() and chapter_delay<=0 and not mentor.lesson():
+			receipt.text = "K   새 카드 3장 중 한 장 선택   ·   남은 선택 %d회" % loot.drafts.size()
 		elif loot.awaiting_choice() or not loot.options(4).is_empty():
 			receipt.text = "V   받을 수 있는 카드가 있다"
 	if won or player_hp <= 0:
@@ -1141,6 +1175,7 @@ func _update_screen() -> void:
 	var flame := light_rise * smoothstep(0.0, minf(max_light_time, 0.21), light_time)
 	street.update_view(render_player, render_angle, render_fov, render_pitch + render_bob, flame)
 	field.queue_redraw()
+	mentor.queue_redraw()
 	card_arm.display(selected_slot, active_cast_slot, cast_age + render_fraction if active_cast_slot >= 0 else 0.0)
 
 

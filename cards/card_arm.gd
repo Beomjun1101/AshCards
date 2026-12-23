@@ -5,7 +5,8 @@ signal slot_pressed(slot: int)
 const CardLoadout = preload("res://cards/card_loadout.gd")
 const CardData = preload("res://cards/card_data.gd")
 const HAND_ART = preload("res://art/card_hand_pixel.png")
-const SPARK = preload("res://art/pixel_city/fire_spark.png")
+const FX = preload("res://cards/spell_fx.gd")
+var combat_cast := false
 
 const LIFT_TIME := 0.17
 const RETURN_TIME := 0.43
@@ -121,7 +122,7 @@ func _draw() -> void:
 			draw_set_transform(hand_origin)
 			draw_colored_polygon(_thumb, Color(tint, grip), _thumb_uv, HAND_ART)
 			draw_set_transform(Vector2.ZERO)
-		_draw_cast_sparks(center + Vector2(0, -5))
+		FX.hand(self,card,center,age,combat_cast)
 
 
 func _fan_angle(slot: int) -> float:
@@ -139,24 +140,6 @@ func _draw_hand(hand_origin: Vector2, tint: Color) -> void:
 		var stitch := Vector2(48 + i*5, 89 - i*4)
 		draw_line(stitch, stitch + Vector2(1, 1), Color("#84715b") * tint, 1)
 	draw_set_transform(Vector2.ZERO)
-
-
-func _draw_cast_sparks(center: Vector2) -> void:
-	var kindle := smoothstep(0.045, LIFT_TIME, age)
-	var falloff := 1.0 - smoothstep(LIFT_TIME, LIFT_TIME + 0.18, age)
-	var flare := kindle * falloff
-	if flare <= 0.0:
-		return
-	var aura := loadout.card_at(active_slot).tint
-	var size := 7.0 + flare * 8.0
-	draw_texture_rect(SPARK, Rect2(center - Vector2.ONE * size * 0.5, Vector2.ONE * size),
-		false, Color(aura, flare * 0.68))
-	for i in 5:
-		var direction := Vector2.from_angle(-PI * 0.96 + float(i) * 0.43)
-		var travel := maxf(age - LIFT_TIME * 0.7, 0.0) * (49.0 + i * 11.0)
-		var offset := direction * travel
-		draw_rect(Rect2((center + offset).round(), Vector2.ONE * (2.0 if i % 2 == 0 else 1.0)),
-			Color(aura.lerp(Color.WHITE, i * 0.09), flare))
 
 
 func _draw_card(center: Vector2, card: CardData, zoom: float, angle: float) -> void:

@@ -2,7 +2,7 @@ extends RefCounted
 
 # Only ordinary values are written. Resources are reconstructed from catalog IDs.
 const PATH := "user://ashcards-v1.save"
-const VERSION := 4
+const VERSION := 5
 
 
 # Check a distant district's item layout without loading its meshes behind the title.
@@ -37,17 +37,36 @@ static func read(city: Node,path := PATH) -> Dictionary:
 	if not stream or stream.get_length()<8 or stream.get_length()>524288:
 		return {}
 	var state = stream.get_var(false)
-	if not state is Dictionary or state.get("version") not in [1,2,3,VERSION]:
+	if not state is Dictionary or state.get("version") not in [1,2,3,4,VERSION]:
 		return {}
 	if state.version==1:
 		# The old northern gate was the end of the original release.
 		state.merge({"chapter":0,"trial":false,"seals":0,"flasks":0,"gifts":[],"rescued":0,"bells_rung":0,"play_time":0.0,"battle_time":0.0},true)
 	if state.version<3:
 		state.merge({"ore":0,"gear":[0,0,0],"vaults":[0,0,0,0,0,0]},true)
-	var legacy: bool = state.version<VERSION
+	var legacy: bool = state.version<4
 	if legacy:
 		state.loot = {}
 		state.shop = {"chest":-1}
+	if state.version<5:
+		if not legacy and state.get("loot") is Dictionary:
+			state.loot.merge({"drafts":[],"lessons":0})
+		if not state.get("items") is Array or not state.get("shop") is Dictionary:
+			return {}
+		# Keep saved chest positions and translate paid directions to the compact layout.
+		var old_index = state.shop.get("chest",-1)
+		var kept: Array[Dictionary] = []
+		state.shop.chest = -1
+		for index in state.items.size():
+			var old = state.items[index]
+			if not old is Dictionary:
+				return {}
+			if old.get("kind") in ["coin","trap","ash"]:
+				continue
+			if index==old_index:
+				state.shop.chest = kept.size()
+			kept.append(old)
+		state.items = kept
 		state.version = VERSION
 	for key in city.checkpoint:
 		if not state.has(key) or typeof(state[key])!=typeof(city.checkpoint[key]):

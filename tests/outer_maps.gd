@@ -32,6 +32,7 @@ func _run() -> void:
 			assert(reachable.has(Vector2i(door.floor())))
 		var counts := {}
 		for item in city.field.items:
+			assert(item.kind not in ["coin","trap","ash"])
 			counts[item.kind] = counts.get(item.kind,0)+1
 			assert(not city._blocked(item.pos,0.116))
 			assert(reachable.has(Vector2i(item.pos.floor())))

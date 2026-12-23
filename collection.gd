@@ -14,7 +14,15 @@ const ROWS := 6
 var _city: Node
 var _loot: RefCounted
 var _font: Font
+const Links = preload("res://cards/resonance.gd")
 var _storage := false
+var drafting := false
+var detail := false
+var comparing := false
+
+func editing() -> bool:
+	return visible and _storage and not drafting
+
 var _rank := -1
 var _ids: Array = []
 var _available: Array = []
@@ -36,14 +44,16 @@ func setup(city: Node, font: Font) -> void:
 
 
 func open_storage(place: String) -> void:
-	if not ((place=="shop" and _city.shop.visible) or (place=="gate" and _city.at_gate())):
+	if not _city.can_collect() or not ((place=="street" and not _city.menu.visible) or (place=="shop" and _city.shop.visible) or (place=="gate" and _city.at_gate())):
 		return
 	_storage = true
+	drafting = not _loot.drafts.is_empty()
 	_open(-1)
 
 
 func open_rewards() -> void:
 	_storage = false
+	drafting = false
 	for rank in [2,3,4]:
 		if not _loot.options(rank).is_empty():
 			_open(rank)
@@ -72,7 +82,9 @@ func _browse(rank: int) -> void:
 	_ids.clear()
 	_available.clear()
 	var others := []
-	if _storage:
+	if drafting:
+		_ids.append_array(_loot.drafts.front())
+	elif _storage:
 		# Newly acquired reserve cards first, then the cards already in hand.
 		for i in range(_loot.owned.size()-1,-1,-1):
 			var id: int = _loot.owned[i]
@@ -103,6 +115,8 @@ func _browse(rank: int) -> void:
 
 func _pick(index: int) -> void:
 	_confirm = false
+	detail = false
+	comparing = false
 	_note = ""
 	_cursor = wrapi(index,0,_ids.size()) if not _ids.is_empty() else 0
 	queue_redraw()
@@ -110,8 +124,10 @@ func _pick(index: int) -> void:
 
 func _equip(id: int, slot: int) -> void:
 	var card = _city.library.by_id(id)
-	if _slot(id)>=0:
-		_note = "장착 중이다. 보관 중인 카드를 먼저 고르자."
+	if _slot(id)==slot:
+		_note = "이미 이 자리에 있어. 다른 번호로 바꿔 봐."
+	elif _slot(id)>=0 and not _city.loadout.card_at(slot):
+		_note = "장착한 두 카드의 자리를 바꿀 수 있어."
 	elif _loot.equip(id,slot):
 		_note = "%s  ·  %d번 장착 완료" % [card.title, slot+1]
 		_city.sound.cue("page")
@@ -144,6 +160,49 @@ func _claim(id: int) -> void:
 
 func handle(key: Key) -> void:
 	if not visible:
+		return
+	if comparing:
+		if key in [KEY_ESCAPE,KEY_Q]:
+			comparing = false
+		elif not drafting and key>=KEY_1 and key<=KEY_5:
+			comparing = false
+			_equip(_ids[_cursor],key-KEY_1)
+		queue_redraw()
+		return
+	if detail:
+		if key in [KEY_ESCAPE,KEY_TAB]:
+			detail = false
+			queue_redraw()
+		return
+	if _storage and key in [KEY_TAB,KEY_Q] and not _ids.is_empty():
+		detail = key==KEY_TAB
+		comparing = key==KEY_Q
+		_confirm = false
+		queue_redraw()
+		return
+	if drafting:
+		if key in [KEY_RIGHT,KEY_DOWN,KEY_D,KEY_S,KEY_LEFT,KEY_UP,KEY_A,KEY_W]:
+			_pick(_cursor+(-1 if key in [KEY_LEFT,KEY_UP,KEY_A,KEY_W] else 1))
+		elif key in [KEY_ENTER,KEY_SPACE,KEY_KP_ENTER]:
+			if not _confirm:
+				_confirm = true
+				queue_redraw()
+			elif _loot.choose(_ids[_cursor]):
+				var id: int = _ids[_cursor]
+				drafting = false
+				_browse(-1)
+				_pick(_ids.find(id))
+				_note = "카드 획득   ·   1~5로 자리를 골라 봐."
+				_city.sound.cue("chest")
+		elif key==KEY_ESCAPE and _confirm:
+			_pick(_cursor)
+		elif key in [KEY_ESCAPE,KEY_K]:
+			drafting = false
+			_browse(-1)
+		return
+	if _storage and key==KEY_F and not _loot.drafts.is_empty():
+		drafting = true
+		_browse(-1)
 		return
 	if key==KEY_ESCAPE and _confirm:
 		_pick(_cursor)
@@ -181,7 +240,25 @@ func _gui_input(event: InputEvent) -> void:
 	if event.button_index!=MOUSE_BUTTON_LEFT:
 		return
 	var p: Vector2 = event.position
-	if Rect2(396,238,78,30).has_point(p):
+	if comparing:
+		if not drafting and Rect2(21,79,438,130).has_point(p):
+			handle(KEY_1+floori((p.y-79)/26))
+		else:
+			handle(KEY_Q)
+	elif detail:
+		handle(KEY_TAB)
+	elif _storage and Rect2(340,11,120,26).has_point(p):
+		handle(KEY_TAB if p.x>395 else KEY_Q)
+	elif drafting:
+		if Rect2(22,52,435,174).has_point(p):
+			var picked := floori((p.x-22)/145)
+			if _cursor!=picked:
+				_pick(picked)
+			else:
+				handle(KEY_ENTER)
+		elif p.y>231:
+			handle(KEY_ESCAPE if p.x>345 else KEY_ENTER)
+	elif Rect2(396,238,78,30).has_point(p):
 		handle(KEY_ESCAPE)
 	elif Rect2(20,39,180,24).has_point(p):
 		handle(KEY_LEFT if p.x<110 else KEY_RIGHT)
@@ -223,8 +300,17 @@ func _draw() -> void:
 		for y in [9,260]:
 			_box(x-1,y-1,3,3,PATINA)
 			_box(x,y,1,1,PAPER)
-	_txt(24,30,"여정 보관함" if _storage else "카드 보상",PAPER,16)
-	var heading := "보유 %d장    ·    도감 %d / 330" % [_loot.owned.size(),_loot.seen.size()]
+	if comparing:
+		_compare(_city.library.by_id(_ids[_cursor]))
+		return
+	if detail:
+		_details(_city.library.by_id(_ids[_cursor]))
+		return
+	if drafting:
+		_offer()
+		return
+	_txt(24,30,"덱 편집" if _storage else "카드 보상",PAPER,16)
+	var heading := ("F  새 카드 선택   ·   " if not _loot.drafts.is_empty() else "")+"보유 %d장   ·   Q 비교   Tab 상세" % _loot.owned.size()
 	if not _storage:
 		var counts := []
 		for i in [2,3,4]:
@@ -244,7 +330,7 @@ func _draw() -> void:
 	else:
 		_draw_claim()
 	_txt(22,253,"위아래  선택     좌우  등급",DULL)
-	_txt(195,253,"1 ~ 5   장착" if _storage else "Enter   수령",PAPER)
+	_txt(195,253,"1~5 장착 · 교환" if _storage else "Enter   수령",PAPER)
 	_txt(331,253,"V   보상" if _storage else "V   닫기",BRASS)
 	_txt(399,253,"Esc  취소" if _confirm else "Esc  닫기",DULL)
 
@@ -266,7 +352,7 @@ func _draw_list() -> void:
 			_box(20,y,180,19,Color("#493929"))
 			_box(20,y,3,19,BRASS)
 		_txt(27,y+14,"%03d" % id,color)
-		_txt(52,y+14,card.title,PAPER if i==_cursor else DULL)
+		_txt(52,y+14,_short(card.title,111),PAPER if i==_cursor else DULL)
 		var status := "보관" if _slot(id)<0 else "%d번" % (_slot(id)+1)
 		if not _storage:
 			status = "수령" if id in _loot.owned else ("선택" if id in _available else "잠김")
@@ -290,17 +376,23 @@ func _draw_card(card: Resource) -> void:
 	_txt(326,127,card.explore[0],PAPER)
 	_txt(292,149,"피해 %d    ·    재사용 %.1f초" % [card.power,card.cooldown],color)
 	if _storage:
-		_txt(212,178,_note if _note else "보관 중인 카드를 고른 뒤 1 ~ 5로 교체",METAL)
+		var style := Links.style(card.battle)
+		var pair := Links.partners(_city,card)
+		var chain: String = Links.NAMES[style]+" · "+Links.NAMES[style^1]+"   ·   "+Links.BONUSES[style>>1]
+		_txt(212,166,chain,Links.COLORS[style])
+		var tip := "같은 계열 두 장을 4초 안에 사용" if not pair else pair+"번과 4초 안에 연계 가능"
+		_txt(212,183,_note if _note else tip,METAL)
 
 
 func _draw_slots() -> void:
 	for i in 5:
 		var x := 20+88*i
 		var card = _city.loadout.card_at(i)
-		var tone := _tone(card.rank) if card else DULL
+		var style := Links.style(card.battle) if card else 0
+		var tone: Color = Links.COLORS[style] if card else DULL
 		_box(x,193,86,38,INK)
 		_box(x,193,86,1,tone if card else PATINA)
-		_txt(x+5,208,"%d   %s" % [i+1,Ranks.INFO[card.rank].label if card else "빈칸"],tone)
+		_txt(x+5,208,"%d   %s" % [i+1,Links.NAMES[style] if card else "빈칸"],tone)
 		if card:
 			var title: String = card.title
 			if _width(title)>78:
@@ -357,3 +449,113 @@ func _draw_claim() -> void:
 		label = _note
 	_box(20,212,440,20,Color("#513426") if _confirm else INK)
 	_txt(240-floori(_width(label)*0.5),226,label,BRASS if _confirm else METAL)
+
+
+func _offer() -> void:
+	_txt(24,30,"전리품   /   한 장 선택",PAPER,16)
+	_txt(275,28,"남은 선택 %d회    Q 비교   Tab 상세" % _loot.drafts.size(),BRASS)
+	_txt(25,50,"같은 계열의 서로 다른 두 장을 4초 안에 쓰면 연계가 발동해.",METAL)
+	for i in 3:
+		var card = _city.library.by_id(_ids[i])
+		var style := Links.style(card.battle)
+		var ink: Color = Links.COLORS[style]
+		var x := 22+i*145
+		_box(x,58,142,171,Color("#41352b") if _cursor==i else INK)
+		if _cursor==i:
+			draw_rect(Rect2(x,58,142,171),BRASS,false,1)
+		draw_texture_rect(card.face_art,Rect2(x+49,65,44,72),false)
+		_txt(x+71-floori(_width(card.title)*0.5),151,card.title,PAPER)
+		_txt(x+8,169,_short("전투  "+card.battle[0],128),ink)
+		_txt(x+8,185,_short("탐험  "+card.explore[0],128),DULL)
+		_box(x+7,192,128,1,PATINA)
+		var pair := Links.partners(_city,card)
+		_txt(x+8,207,Links.NAMES[style]+("  ·  "+pair+"번 연계" if pair else "  ·  새 계열"),ink)
+		_txt(x+8,222,Links.BONUSES[style>>1],PAPER)
+	_txt(23,251,"Enter   이 카드를 받기" if _confirm else "좌우  비교     Enter  선택",BRASS)
+	_txt(361,251,"Esc  취소" if _confirm else "Esc  나중에",DULL)
+
+
+func _details(card: Resource) -> void:
+	_txt(25,30,card.title+"   /   카드 상세",PAPER,16)
+	_txt(370,28,"Tab  돌아가기",BRASS)
+	for i in 2:
+		var x := 21+i*221
+		var plan: Array = card.battle if i==0 else card.explore
+		_txt(x,57,("전투   " if i==0 else "탐험   ")+plan[0],BRASS)
+		_box(x,65,211,1,PATINA)
+		var y := 82
+		for n in range(1,plan.size()):
+			var line: String = _city.codex.Glossary.explain(plan[n],i==0)
+			while _width(line)>209:
+				var split := line.length()-1
+				while _width(line.left(split))>209:
+					split -= 1
+				_txt(x,y,line.left(split),PAPER)
+				y += 14
+				line = line.substr(split)
+			_txt(x,y,line,PAPER)
+			y += 16
+	var style := Links.style(card.battle)
+	_txt(23,223,"연계   "+Links.NAMES[style]+" 또는 "+Links.NAMES[style^1]+" 카드를 4초 안에 이어 쓰면 "+Links.BONUSES[style>>1],METAL)
+	_txt(23,251,"기본 피해 %d    ·    재사용 %.1f초    ·    %s" % [card.power,card.cooldown,Ranks.INFO[card.rank].label],BRASS)
+
+
+func _short(text: String, limit: int) -> String:
+	if _width(text)<=limit:
+		return text
+	while text and _width(text+"..")>limit:
+		text = text.left(-1)
+	return text+".."
+
+
+func _pairs(hand: Array) -> int:
+	var total := 0
+	for i in hand.size():
+		if hand[i]:
+			for j in i:
+				if hand[j] and Links.group(hand[i])==Links.group(hand[j]):
+					total += 1
+	return total
+
+
+# Compute each hypothetical replacement on a copy. Draft comparisons must never
+# grant a card or modify any cooldowns, even when a slot is already occupied.
+func _compare(card: Resource) -> void:
+	var hand := []
+	var of_rank := 0
+	for i in 5:
+		var held = _city.loadout.card_at(i)
+		hand.append(held)
+		if held and held.rank==card.rank:
+			of_rank += 1
+	var before := _pairs(hand)
+	var from := _slot(card.catalog_id)
+	var info: Dictionary = Ranks.INFO[card.rank]
+	_txt(24,30,"덱 비교   /   "+card.title,PAPER,16)
+	_txt(363,28,"Q   돌아가기",BRASS)
+	_txt(23,53,"기본 피해 %d   ·   재사용 %.1f초   ·   %s" % [card.power,card.cooldown,card.battle[0]],PAPER)
+	_txt(23,73,"교체할 자리",BRASS)
+	_txt(161,73,"현재 전투 효과",BRASS)
+	_txt(293,73,"피해 변화",BRASS)
+	_txt(380,73,"연계 쌍",BRASS)
+	for i in 5:
+		var y := 79+26*i
+		var other = hand[i]
+		var after := hand.duplicate()
+		var blocked: bool = from<0 and of_rank>=info.carry_limit and (not other or card.rank!=other.rank)
+		_box(21,y,438,24,INK if i%2==0 else Color("#191a1f"))
+		_txt(26,y+16,str(i+1)+"    "+(_short(other.title,99) if other else "빈칸"),_tone(other.rank) if other else DULL)
+		_txt(161,y+16,_short(other.battle[0],125) if other else "-",DULL)
+		if blocked:
+			_txt(293,y+16,info.label+" 한도 "+str(info.carry_limit)+"장",BRASS)
+			continue
+		if from>=0:
+			_txt(293,y+16,"장착 중" if from==i else ("자리 교환" if other else "-"),METAL)
+			continue
+		after[i] = card
+		var delta: int = card.power-(other.power if other else 0)
+		var count := _pairs(after)
+		_txt(293,y+16,"%+d" % delta,BRASS if delta<0 else METAL)
+		_txt(380,y+16,"%d → %d" % [before,count],BRASS if count<before else METAL)
+	_txt(23,226,"연계 쌍은 4초 안에 이어 쓸 수 있는 두 장의 조합 수야.",DULL)
+	_txt(23,251,"Q  선택 화면으로 돌아가기" if drafting else "1~5  장착 또는 자리 교환     Esc  돌아가기",BRASS)

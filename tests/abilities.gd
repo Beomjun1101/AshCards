@@ -143,7 +143,7 @@ func _run() -> void:
 				match id:
 					1: assert(city.light_time > 0.0)
 					3: assert(field.active("map") and field.active("ping") and field.target_key == "deadend")
-					13: assert(field.coins > 0)
+					13: assert(field.active("magnet") and field.coins==0)
 					23: assert(city.player.y > city.START.y and field.active("blink"))
 					46: assert(city.loadout.card_at(1) != null)
 					74: assert(field.route.size() > 1 and field.route[-1] == city.EXIT)
