@@ -1,0 +1,543 @@
+extends Node2D
+
+const CardData = preload("res://cards/card_data.gd")
+const CardLoadout = preload("res://cards/card_loadout.gd")
+const FireLightCard = preload("res://cards/fire_light_card.gd")
+const CardArm = preload("res://cards/card_arm.gd")
+const StreetView = preload("res://pixel_street_view.gd")
+const FIREBALL = preload("res://art/pixel_city/fireball.png")
+const IMPACT = preload("res://art/pixel_city/fire_impact.png")
+const SPARK = preload("res://art/pixel_city/fire_spark.png")
+const START := Vector2(10.92, 24.65)
+const MAP_SIZE := Vector2i(24, 32)
+const WALK_SPEED := 1.28
+const SPRINT_SPEED := 2.18
+const ENGAGE_RANGE := 2.25
+const PLAYER_MAX_HP := 3
+const ENEMY_MAX_HP := 6
+const IMPACT_TIME := 0.32
+const VOLUME_RANGE_SQUARED := 64.0
+
+@export var starting_cards: Array[CardData]
+
+var footprints: Array[Rect2] = []
+var upper_hit := Vector4.ZERO
+var overhang := Vector4.ZERO
+var overhang_end := 0.0
+var map := PackedByteArray()
+var objects: Array[Dictionary] = []
+var lamp_positions := PackedVector2Array()
+var loadout := CardLoadout.new()
+var street: StreetView
+var card_arm: CardArm
+var status: Label
+var player := START
+var velocity := Vector2.ZERO
+var angle := 0.0
+var pitch := 0.0
+var fov := 78.0
+var step_phase := 0.0
+var enemy := Vector2(11.0, 20.22)
+var enemy_heading := -2.42
+var enemy_stride := 0.0
+var enemy_gait := 0.0
+var patrol_direction := -1.0
+var patrol_pause := 1.8
+var player_hp := PLAYER_MAX_HP
+var enemy_hp := ENEMY_MAX_HP
+var enemy_windup := 0.0
+var enemy_recovery := 0.0
+var in_combat := false
+var light_time := 0.0
+var max_light_time := 1.0
+var light_rise := 0.0
+var fire_effect := 0.0
+var fire_impact := Vector2.ZERO
+var shot_origin := Vector2.ZERO
+var shot_target := Vector2.ZERO
+var shot_age := 0.0
+var shot_duration := 0.0
+var shot_damage := 0
+var active_cast_slot := -1
+var selected_slot := 0
+var cast_card: FireLightCard
+var cast_age := 0.0
+var previous_player := START
+var previous_enemy := Vector2(11.0, 20.22)
+var previous_enemy_heading := -2.42
+var previous_stride := 0.0
+var render_player := START
+var render_enemy := Vector2(11.0, 20.22)
+var render_enemy_heading := -2.42
+var render_stride := 0.0
+var render_angle := 0.0
+var render_pitch := 0.0
+var render_fov := 78.0
+var render_bob := 0.0
+var render_fraction := 0.0
+
+
+func _ready() -> void:
+	_build_map()
+	for slot in starting_cards.size():
+		if not loadout.equip(slot, starting_cards[slot]):
+			push_warning("Starting card rejected in slot %d" % (slot + 1))
+	var display := SubViewport.new()
+	display.size = Vector2i(StreetView.WIDTH, StreetView.HEIGHT)
+	display.disable_3d = true
+	display.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(display)
+	street = StreetView.new()
+	street.world = self
+	display.add_child(street)
+	var view_panel := TextureRect.new()
+	view_panel.texture = display.get_texture()
+	view_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	view_panel.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	view_panel.size = Vector2(StreetView.WIDTH, StreetView.HEIGHT) * 2
+	view_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(view_panel)
+	_build_hud()
+	_update_screen()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		angle = wrapf(angle + event.relative.x * 0.0032, -PI, PI)
+		pitch = clampf(pitch - event.relative.y * 0.16, -21.0, 21.0)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_5:
+		_request_cast(event.physical_keycode - KEY_1)
+		return
+	match event.physical_keycode:
+		KEY_SPACE:
+			_request_cast(selected_slot)
+		KEY_ESCAPE, KEY_TAB:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+		KEY_R:
+			get_tree().reload_current_scene()
+
+
+func _physics_process(delta: float) -> void:
+	previous_player = player
+	previous_enemy = enemy
+	previous_enemy_heading = enemy_heading
+	previous_stride = enemy_stride
+	light_time = maxf(0.0, light_time - delta)
+	light_rise = move_toward(light_rise, 1.0 if light_time > 0.0 else 0.0, delta * 5.8)
+	fire_effect = maxf(0.0, fire_effect - delta)
+	_update_projectile(delta)
+	if player_hp > 0:
+		_move_player(delta)
+		_move_enemy(delta)
+	if active_cast_slot >= 0:
+		var next_age := cast_age + delta
+		if cast_age < CardArm.LIFT_TIME and next_age >= CardArm.LIFT_TIME and player_hp > 0:
+			_cast_fire()
+		cast_age = next_age
+		if cast_age >= CardArm.END_TIME:
+			active_cast_slot = -1
+			cast_card = null
+			cast_age = 0.0
+
+
+func _process(delta: float) -> void:
+	var interp := clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
+	render_fraction = interp / Engine.physics_ticks_per_second
+	render_player = previous_player.lerp(player, interp)
+	render_enemy = previous_enemy.lerp(enemy, interp)
+	render_enemy_heading = lerp_angle(previous_enemy_heading, enemy_heading, interp)
+	render_stride = lerpf(previous_stride, enemy_stride, interp)
+	var response := 1.0 - exp(-25.0 * delta)
+	render_angle = lerp_angle(render_angle, angle, response)
+	render_pitch = lerpf(render_pitch, pitch, response)
+	render_fov = lerpf(render_fov, fov, response)
+	var grounded_bob := sin(step_phase) * 0.15 * velocity.length()
+	render_bob = lerpf(render_bob, grounded_bob, 1.0 - exp(-10.0 * delta))
+	_update_screen()
+
+
+func _move_player(delta: float) -> void:
+	var y := float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))
+	var x := float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT))
+	var direction := Vector2(x, y).normalized().rotated(angle)
+	var sprint := direction != Vector2.ZERO and Input.is_physical_key_pressed(KEY_SHIFT)
+	velocity = velocity.move_toward(direction * (SPRINT_SPEED if sprint else WALK_SPEED), 12.0 * delta)
+	player = _slide(player, velocity * delta, 0.11)
+	fov = lerpf(fov, 84.0 if sprint else 78.0, 1.0 - exp(-11.0 * delta))
+	step_phase += velocity.length() * 8.0 * delta
+
+
+func _move_enemy(delta: float) -> void:
+	if enemy_hp <= 0:
+		return
+	var offset := player - enemy
+	var distance := offset.length()
+	var clear := _has_path(enemy, player)
+	if in_combat and distance > 3.5:
+		in_combat = false
+		enemy_windup = 0.0
+	if not in_combat and clear and distance < ENGAGE_RANGE:
+		in_combat = true
+	if not in_combat:
+		_patrol_enemy(delta)
+		return
+	enemy_heading = lerp_angle(enemy_heading, atan2(offset.x, -offset.y), 1.0 - exp(-7.5 * delta))
+	enemy_recovery = maxf(0.0, enemy_recovery - delta)
+	if enemy_windup > 0.0:
+		enemy_stride = move_toward(enemy_stride, 0.0, delta * 2.3)
+		enemy_windup -= delta
+		if enemy_windup <= 0.0:
+			enemy_recovery = 0.85
+			if distance < 0.53 and clear:
+				player_hp -= 1
+		return
+	if clear and distance < 0.44:
+		enemy_stride = move_toward(enemy_stride, 0.0, delta * 2.3)
+		if enemy_recovery == 0.0:
+			enemy_windup = 0.52
+		return
+	_step_enemy(offset.normalized(), 1.06, delta)
+
+
+func _patrol_enemy(delta: float) -> void:
+	patrol_pause = maxf(0.0, patrol_pause - delta)
+	if patrol_pause > 0.0:
+		enemy_stride = move_toward(enemy_stride, 0.0, delta * 2.3)
+		return
+	var target := Vector2(10.32 if patrol_direction < 0.0 else 11.63, 20.22)
+	var offset := target - enemy
+	if offset.length() < 0.09:
+		patrol_direction *= -1.0
+		patrol_pause = 0.56
+		return
+	enemy_heading = lerp_angle(enemy_heading, atan2(offset.x, -offset.y), 1.0 - exp(-6.0 * delta))
+	_step_enemy(offset.normalized(), 0.41, delta)
+
+
+func _step_enemy(direction: Vector2, speed: float, delta: float) -> void:
+	var next := _slide(enemy, direction * speed * delta, 0.15)
+	var distance := next.distance_to(enemy)
+	enemy = next
+	enemy_gait += distance * 23.0
+	enemy_stride = move_toward(enemy_stride, sin(enemy_gait) * minf(distance * 24.0, 0.43), delta * 4.0)
+
+
+func _request_cast(slot: int) -> void:
+	if active_cast_slot >= 0 or player_hp <= 0:
+		return
+	var card := loadout.card_at(slot) as FireLightCard
+	if card == null:
+		return
+	selected_slot = slot
+	active_cast_slot = slot
+	cast_card = card
+	cast_age = 0.0
+
+
+func _cast_fire() -> void:
+	if not in_combat:
+		max_light_time = cast_card.light_seconds
+		light_time = max_light_time
+		light_rise = maxf(0.16, light_rise)
+		return
+	if player.distance_to(enemy) > cast_card.attack_range / 2.6 or not _has_path(player, enemy):
+		return
+	var forward := (enemy - player).normalized()
+	var right := Vector2(-forward.y, forward.x)
+	shot_origin = player + forward * minf(0.46, player.distance_to(enemy) * 0.65) + right * 0.15
+	shot_target = enemy
+	shot_age = 0.0
+	shot_duration = clampf(0.13 + shot_origin.distance_to(shot_target) * 0.066, 0.135, 0.24)
+	shot_damage = cast_card.damage
+
+
+func _update_projectile(delta: float) -> void:
+	if shot_duration <= 0.0:
+		return
+	if enemy_hp > 0 and _has_path(shot_origin, enemy):
+		shot_target = shot_target.lerp(enemy, minf(delta * 12.0, 1.0))
+	shot_age += delta
+	if shot_age < shot_duration:
+		return
+	shot_duration = 0.0
+	fire_impact = shot_target
+	fire_effect = IMPACT_TIME
+	if enemy_hp > 0 and enemy.distance_to(shot_target) < 0.44 and _has_path(shot_origin, enemy):
+		enemy_hp = maxi(0, enemy_hp - shot_damage)
+		if enemy_hp == 0:
+			in_combat = false
+
+
+func _slide(at: Vector2, motion: Vector2, radius: float) -> Vector2:
+	var across := at + Vector2(motion.x, 0)
+	if not _blocked(across, radius):
+		at = across
+	var onward := at + Vector2(0, motion.y)
+	if not _blocked(onward, radius):
+		at = onward
+	return at
+
+
+func _blocked(at: Vector2, radius: float) -> bool:
+	for corner in [Vector2(-1, -1), Vector2(-1, 1), Vector2(1, -1), Vector2(1, 1)]:
+		var sample: Vector2 = (at + corner * radius).floor()
+		if _cell(Vector2i(sample)) > 0 and _footprint(Vector2i(sample)).has_point(at + corner * radius):
+			return true
+	for prop in objects:
+		var clearance: float = radius + prop.collider
+		if at.distance_squared_to(prop.position) < clearance * clearance:
+			return true
+	return false
+
+
+func _cell(tile: Vector2i) -> int:
+	if tile.x < 0 or tile.y < 0 or tile.x >= MAP_SIZE.x or tile.y >= MAP_SIZE.y:
+		return 6
+	return map[tile.y * MAP_SIZE.x + tile.x]
+
+
+func _has_path(from: Vector2, to: Vector2) -> bool:
+	var delta := to - from
+	return delta.length_squared() < 0.0001 or trace(from, delta.normalized()).x >= delta.length()
+
+
+func _footprint(tile: Vector2i) -> Rect2:
+	if tile.x < 0 or tile.y < 0 or tile.x >= MAP_SIZE.x or tile.y >= MAP_SIZE.y:
+		return Rect2(Vector2(tile), Vector2.ONE)
+	return footprints[tile.y * MAP_SIZE.x + tile.x]
+
+
+func _hit(at: Vector2, ray: Vector2, distance: float, side: int, id: int) -> Vector4:
+	var crossing := at + ray * distance
+	var u := fposmod(crossing.y if side == 0 else crossing.x, 1.0)
+	if (side == 0 and ray.x > 0) or (side == 1 and ray.y < 0):
+		u = 1.0 - u
+	return Vector4(distance, side, id, clampf(u, 0, 0.99999))
+
+
+# The upper storey reaches the lot boundary. Continue through recessed entrances
+# until the ray actually intersects a ground-floor footprint.
+func trace(at: Vector2, ray: Vector2) -> Vector4:
+	var tile := Vector2i(at.floor())
+	var step := Vector2i(1 if ray.x >= 0 else -1, 1 if ray.y >= 0 else -1)
+	var increment := Vector2(1.0 / maxf(absf(ray.x), 0.000001), 1.0 / maxf(absf(ray.y), 0.000001))
+	var edge := Vector2(tile) + Vector2(1.0 if step.x > 0 else 0.0, 1.0 if step.y > 0 else 0.0)
+	var next := (edge - at).abs() * increment
+	var side := 0
+	var distance := 0.0
+	upper_hit = Vector4.ZERO
+	overhang_end = 0.0
+	for ignored in range(MAP_SIZE.x + MAP_SIZE.y):
+		var id := _cell(tile)
+		if id > 0:
+			if upper_hit.z == 0:
+				upper_hit = _hit(at, ray, distance, side, id)
+			var box := _footprint(tile)
+			var near_corner := Vector2(box.position.x if step.x > 0 else box.end.x,
+				box.position.y if step.y > 0 else box.end.y)
+			var entry := (near_corner - at) * Vector2(step) * increment
+			var leave := entry + box.size * increment
+			var start := maxf(0.0, maxf(entry.x, entry.y))
+			if start < minf(leave.x, leave.y):
+				side = 0 if entry.x > entry.y else 1
+				var neighbor := tile - (Vector2i(step.x, 0) if side == 0 else Vector2i(0, step.y))
+				if _cell(neighbor) > 0:
+					id = 12 # Exposed party wall in a setback.
+				return _hit(at, ray, start, side, id)
+		elif upper_hit.z > 0:
+			# A grazing ray cleared a whole block under an eave. Limit its
+			# underside to this exit and resume tracing the opposite street.
+			if overhang_end == 0.0:
+				overhang = upper_hit
+				overhang_end = distance
+			upper_hit = Vector4.ZERO
+		if next.x < next.y:
+			side = 0
+			distance = next.x
+			next.x += increment.x
+			tile.x += step.x
+		else:
+			side = 1
+			distance = next.y
+			next.y += increment.y
+			tile.y += step.y
+	return Vector4(99.0, 0.0, 0.0, 0.0)
+
+
+func visible_sprites() -> Array[Dictionary]:
+	var props: Array[Dictionary] = []
+	if shot_duration > 0.0:
+		_draw_fire_trail(props)
+	if fire_effect > 0.0:
+		_draw_fire_impact(props)
+	return props
+
+
+func _draw_fire_trail(props: Array[Dictionary]) -> void:
+	var t := clampf((shot_age + render_fraction) / shot_duration, 0.0, 1.0)
+	for step in 6:
+		var path := t - step * 0.115
+		if path < 0.0:
+			continue
+		var lift := lerpf(0.37, 0.27, path) + sin(path * PI) * 0.075
+		props.append({"position": shot_origin.lerp(shot_target, path),
+			"image": FIREBALL if step == 0 else SPARK, "emissive": true,
+			"height": 0.123 if step == 0 else 0.057 - step * 0.008, "elevation": lift,
+			"opacity": 1.0 - float(step) * 0.13})
+
+
+func _draw_fire_impact(props: Array[Dictionary]) -> void:
+	var t := clampf(1.0 - (fire_effect - render_fraction) / IMPACT_TIME, 0.0, 1.0)
+	props.append({"position": fire_impact, "image": IMPACT, "emissive": true,
+		"height": lerpf(0.22, 0.48, 1.0 - pow(1.0 - t, 3.0)), "elevation": 0.15,
+		"opacity": pow(1.0 - t, 1.6)})
+	for index in 9:
+		var direction := Vector2.from_angle(index * TAU / 9.0 + 0.22)
+		var speed := 0.26 + float(index % 4) * 0.10
+		var lift := 0.30 + sin(t * PI * 0.85) * (0.10 + float(index % 3) * 0.05)
+		props.append({"position": fire_impact + direction * speed * t, "image": SPARK,
+			"emissive": true, "height": 0.04 + (1.0 - t) * 0.022, "elevation": lift,
+			"opacity": (1.0 - t) * 0.95})
+
+
+func visible_models() -> Array[Dictionary]:
+	var visible: Array[Dictionary] = []
+	for prop in objects:
+		if render_player.distance_squared_to(prop.position) <= VOLUME_RANGE_SQUARED:
+			visible.append(prop)
+	if enemy_hp > 0:
+		visible.append({"position": render_enemy, "model": "warden", "yaw": render_enemy_heading,
+			"stride": render_stride, "lean": sin(enemy_windup / 0.52 * PI) * -0.17,
+			"shadow": Vector2(0.13, 0.09)})
+	return visible
+
+
+func nearest_lights(at: Vector2) -> PackedVector2Array:
+	var lights: Array[Vector2] = []
+	for position in lamp_positions:
+		lights.append(position)
+	lights.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		return a.distance_squared_to(at) < b.distance_squared_to(at))
+	return PackedVector2Array(lights.slice(0, 4))
+
+
+func lamp_light_at(at: Vector2) -> float:
+	var strength := 0.0
+	for lamp in lamp_positions:
+		var fade := maxf(0.0, 1.0 - lamp.distance_to(at) / 1.85)
+		strength += fade * fade * 0.51
+	return strength
+
+
+func _block(x: int, y: int, width: int, depth: int, type: int) -> void:
+	for cell_y in range(y, y + depth):
+		for cell_x in range(x, x + width):
+			map[cell_y * MAP_SIZE.x + cell_x] = type
+
+
+func _shape_houses() -> void:
+	var setbacks := [0.06, 0.19, 0.0, 0.24, 0.09, 0.14, 0.29, 0.04, 0.18, 0.0, 0.12]
+	var styles := [1, 8, 4, 7, 3, 10, 2, 9, 5, 11, 6]
+	footprints.resize(map.size())
+	for y in MAP_SIZE.y:
+		for x in MAP_SIZE.x:
+			var i := y * MAP_SIZE.x + x
+			if map[i] == 0:
+				continue
+			var style: int = styles[(x * 3 + y * 5 + map[i] * 2) % styles.size()]
+			map[i] = style
+			var inset: float = setbacks[style - 1]
+			var box := Rect2(x, y, 1, 1)
+			for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+				var neighbor: Vector2i = Vector2i(x, y) + [Vector2i.LEFT, Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN][side]
+				if _cell(neighbor) == 0:
+					box = box.grow_side(side, -inset)
+			footprints[i] = box
+
+
+func _build_map() -> void:
+	map.resize(MAP_SIZE.x * MAP_SIZE.y)
+	_block(0, 0, MAP_SIZE.x, 1, 6)
+	_block(0, MAP_SIZE.y - 1, MAP_SIZE.x, 1, 6)
+	_block(0, 1, 1, MAP_SIZE.y - 2, 4)
+	_block(MAP_SIZE.x - 1, 1, 1, MAP_SIZE.y - 2, 4)
+	_block(6, 23, 4, 5, 1)
+	_block(12, 22, 4, 6, 2)
+	_block(6, 19, 4, 3, 3)
+	_block(12, 18, 4, 3, 4)
+	_block(5, 15, 5, 3, 6)
+	_block(14, 14, 3, 3, 5)
+	_block(6, 7, 4, 5, 2)
+	_block(14, 7, 5, 5, 1)
+	_block(8, 2, 5, 3, 5)
+	_block(16, 2, 4, 4, 3)
+	for y in [3, 9, 16, 23, 28]:
+		_block(2, y, 2, 3 if y != 28 else 2, 4)
+	for y in [3, 9, 15, 21, 27]:
+		_block(20, y, 2, 3, 6)
+	_shape_houses()
+	for at in [
+		Vector2(10.12, 22.83), Vector2(11.86, 20.76), Vector2(10.17, 17.44),
+		Vector2(13.17, 15.36), Vector2(9.91, 12.10), Vector2(13.50, 9.55),
+		Vector2(4.37, 19.52), Vector2(17.48, 19.27), Vector2(18.48, 12.52),
+	]:
+		lamp_positions.append(at)
+		objects.append({"position": at, "model": "lamp", "shadow": Vector2(0.10, 0.07), "collider": 0.052})
+	for at in [Vector2(10.27, 22.86), Vector2(11.75, 21.35), Vector2(10.18, 18.62),
+			Vector2(13.53, 15.88), Vector2(7.43, 13.08), Vector2(17.9, 22.55)]:
+		objects.append({"position": at, "model": "barrel", "shadow": Vector2(0.13, 0.10), "collider": 0.106})
+
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	layer.transform = Transform2D(0.0, Vector2.ONE * (4.0 / 3.0), 0.0, Vector2.ZERO)
+	add_child(layer)
+	status = Label.new()
+	status.position = Vector2(12, 10)
+	status.add_theme_font_size_override("font_size", 11)
+	status.add_theme_color_override("font_shadow_color", Color("#242328"))
+	status.add_theme_constant_override("shadow_offset_y", 1)
+	layer.add_child(status)
+	card_arm = CardArm.new()
+	card_arm.loadout = loadout
+	card_arm.mouse_filter = Control.MOUSE_FILTER_PASS
+	card_arm.slot_pressed.connect(_request_cast)
+	layer.add_child(card_arm)
+	card_arm.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var crosshair := ColorRect.new()
+	crosshair.position = Vector2(239, 127)
+	crosshair.size = Vector2(2, 2)
+	crosshair.color = Color("#f2e1b5")
+	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(crosshair)
+	var controls := Label.new()
+	controls.position = Vector2(275, 12)
+	controls.add_theme_font_size_override("font_size", 9)
+	controls.add_theme_color_override("font_shadow_color", Color("#242328"))
+	controls.add_theme_constant_override("shadow_offset_y", 1)
+	controls.text = "WASD 이동   Shift 질주   ESC 커서"
+	layer.add_child(controls)
+
+
+func _update_screen() -> void:
+	var title := "체력 %d / %d" % [player_hp, PLAYER_MAX_HP]
+	if player_hp <= 0:
+		title = "쓰러졌다   ·   R 다시 시작"
+	elif in_combat:
+		title += "   ·   그림자 %d / %d" % [enemy_hp, ENEMY_MAX_HP]
+		if enemy_windup > 0.0:
+			title += "   ·   공격 임박"
+	elif enemy_hp == 0:
+		title += "   ·   골목이 조용해졌다"
+	status.text = title
+	var flame := light_rise * clampf(light_time / minf(max_light_time, 1.0), 0.0, 1.0)
+	street.update_view(render_player, render_angle, render_fov, render_pitch + render_bob, flame)
+	card_arm.display(selected_slot, active_cast_slot, cast_age + render_fraction if active_cast_slot >= 0 else 0.0)

@@ -1,0 +1,11 @@
+.godot/
+.DS_Store
+/build/
+/exports/
+/tmp/
+*.log
+*.tmp
+*.avi
+.env
+.env.*
+export_credentials.cfg

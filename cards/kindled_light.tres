@@ -1,0 +1,16 @@
+[gd_resource type="Resource" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://cards/fire_light_card.gd" id="1"]
+
+[ext_resource type="Texture2D" path="res://cards/kindled_light.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+title = "타오르는 빛"
+rank = 0
+face_art = ExtResource("2")
+damage = 2
+attack_range = 5.8
+light_radius = 6.5
+light_energy = 3.3
+light_seconds = 8.0

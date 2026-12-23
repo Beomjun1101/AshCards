@@ -1,0 +1,24 @@
+# 1인칭 도시와 카드 레퍼런스
+
+- **Gloomwood**의 어두운 도시는 가까운 조명과 먼 진입 지점을 함께 보여 준다. 잿빛 도시에서는 앞쪽 가로등, 중간의 석조 아치, 먼 광장으로 거리 감각을 나눴다. [공식 스크린샷](https://store.steampowered.com/app/1150760/Gloomwood/)
+- **HROT**는 실재 장소를 참고한 레벨과 해상도가 낮은 표면을 사용한다. 가까이 스치는 문틀과 창턱에는 두께를 주고, 먼 벽에서는 큰 면을 먼저 읽히게 했다. [공식 스크린샷과 설명](https://store.steampowered.com/app/824600/HROT/)
+- **Dishonored 2** 제작진은 건축 자료를 조사해 이동할 수 있는 높이가 다른 도시를 만들었다. 교차로를 지상과 샛길 양쪽에서 알아볼 수 있도록 장면을 설계할 때 참고했다. [Arkane의 도시 제작 설명](https://bethesda.net/en-EU/news/dishonored-2-creating-karnaca)
+- **에든버러 연립주택 기록 사진**의 아치, 중정, 돌길, 난간을 보고 시작 구역에 아치를 통과하는 폭과 정면 장식의 깊이를 따로 잡았다. [스코틀랜드 국립도서관 사진](https://commons.wikimedia.org/wiki/File:Backview_of_four_storey_tenement._(4617884247).jpg)
+- **Friends vs Friends**는 1인칭 조작 중 카드가 화면에서 차지하는 면적을 비교할 때 활용했다. 이 프로젝트에서는 손 옆에서 카드를 고르고, 사용할 때 한 장의 앞면이 드러난다. [공식 스크린샷](https://store.steampowered.com/app/1785150/Friends_vs_Friends/)
+- **카드를 집는 손**은 실제 사진에서 엄지가 앞면에 닿고 검지가 뒤를 받치는 위치를 확인했다. 화면에는 손목과 소매가 한 덩어리로 들어오게 했다. [카드 그립 사진](https://unsplash.com/photos/a-person-holding-a-playing-card-in-their-hand-mAIBbrE-JN0) · [1인칭으로 등불을 든 화면](https://steamcommunity.com/app/1150760)
+
+## 픽셀 밀도와 표면
+
+- **Dread Delusion**의 화면에서 단순한 큰 형태와 픽셀 단위 표면 무늬가 함께 읽히는 구도를 참고했다. 초기 3D 시제품에서는 벽돌, 회벽, 노면, 목재, 철판을 서로 다른 64×64 텍스처로 제작했다. [스팀 스크린샷](https://steamcommunity.com/app/1574240/screenshots/)
+- 초기 시제품에서는 **Godot 표준 3D 재질 문서**의 월드 트라이플래너와 최근접 필터를 사용했다. 서로 다른 크기의 표면에서도 벽돌과 포석 간격을 일정하게 유지하고, 원경은 밉맵으로 정리한다. [Godot 3D 재질 문서](https://docs.godotengine.org/en/4.5/tutorials/3d/standard_material_3d.html)
+
+## 픽셀 배경과 입체 오브젝트
+
+- **Dread Delusion**과 **Lunacid**의 1인칭 화면을 보고, 저해상도 화면에서도 가까운 소품의 윗면과 옆면을 읽을 수 있도록 구분했다. 잿빛 도시의 집 정면은 픽셀 그림을 원근 투영하고, 가로등·통·순찰자는 돌려 볼 수 있는 입체 면을 같은 화면에 투영한다. [Dread Delusion](https://store.steampowered.com/app/1574240/Dread_Delusion/) · [Lunacid](https://store.steampowered.com/app/1745510/Lunacid/)
+- **The Level Design Book**의 스케일 작업 방식에 따라 눈높이, 문, 사람, 가로등을 동일한 척도로 놓고 비교했다. 1칸을 3.2m로 놓으면 눈높이는 약 1.63m, 순찰자는 약 1.81m, 가로등은 약 2.78m, 현 버전에서 지붕까지의 높이는 약 6.1~10.8m다. [Level Design Book — Metrics](https://book.leveldesignbook.com/process/blockout/metrics)
+- 배경과 입체 면의 픽셀 크기를 맞추려고 320×180 뷰포트에 함께 그린 뒤 최근접 필터로 확대한다. [Godot 뷰포트 문서](https://docs.godotengine.org/en/stable/tutorials/rendering/viewports.html)
+
+## 움직임과 불꽃
+
+- 바닥은 가까운 픽셀을 유지하고, 멀리 있는 포석은 밉맵과 거리색으로 묶어 화면이 움직일 때 고운 무늬가 깜박이는 현상을 줄였다. 카메라와 적은 물리 위치 사이를 보간하고, 걷는 동안의 흔들림은 별도로 부드럽게 줄인다. [Godot 보간 설명](https://docs.godotengine.org/en/stable/tutorials/physics/interpolation/physics_interpolation_introduction.html)
+- **Wizordum**의 1인칭 주문에서 발사와 충돌을 따로 읽을 수 있는 구성에 주목했다. 타오르는 빛은 카드 앞면의 불씨, 앞으로 날아가는 화염구, 적에 닿는 순간의 불티로 이어진다. 탐험에서 같은 카드는 불씨가 주변 조명으로 퍼진다. [Wizordum 공식 게임 화면](https://store.steampowered.com/app/1715590/Wizordum/)
