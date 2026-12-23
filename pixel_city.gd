@@ -17,14 +17,23 @@ const MAP_SIZE := Vector2i(52, 44)
 const WALK_SPEED := 1.28
 const SPRINT_SPEED := 2.18
 const ENGAGE_RANGE := 2.25
-const PLAYER_MAX_HP := 3
+const PLAYER_MAX_HP := 5
 const ENEMY_MAX_HP := 6
 const IMPACT_TIME := 0.32
 const EXIT := Vector2(42.5, 4.6)
-const WATCH := [Vector2(11.0,20.22),Vector2(25.5,22.4),Vector2(42.5,9.5)]
-const WARDENS := ["골목의 그림자","석교의 창병","마지막 종지기"]
-const STRENGTH := [ENEMY_MAX_HP,10,16]
-const WINDUP_TIME := 0.70
+const Combat = preload("res://combat.gd")
+var fight := Combat.new()
+var shop := preload("res://shop.gd").new()
+var battle_hud := preload("res://combat_hud.gd").new()
+const Record = preload("res://journey_record.gd")
+var menu := preload("res://journey_menu.gd").new()
+var live := false
+var fresh := {}
+var weapon_level := 0
+var crosshair := ColorRect.new()
+var strike_from := Vector2.ZERO
+var strike_to := Vector2.ZERO
+var strike_time := 0.0
 
 var stage := 0
 var sound := preload("res://district_audio.gd").new()
@@ -56,8 +65,12 @@ var shield_time := 0.0
 var haste_time := 0.0
 var hidden_time := 0.0
 var reveal_time := 0.0
-var slow_time := 0.0
-var stun_time := 0.0
+var slow_time: float:
+	get: return fight.current.slow
+	set(value): fight.current.slow = value
+var stun_time: float:
+	get: return fight.current.stun
+	set(value): fight.current.stun = value
 var light_tint := Color.WHITE
 var shot_tint := Color.WHITE
 var fiery_shot := false
@@ -73,16 +86,22 @@ var angle := 0.0
 var pitch := 0.0
 var fov := 78.0
 var step_phase := 0.0
-var enemy := Vector2(11.0, 20.22)
-var enemy_heading := -2.42
-var enemy_stride := 0.0
-var enemy_gait := 0.0
-var patrol_direction := -1.0
-var patrol_pause := 1.8
+var enemy: Vector2:
+	get: return fight.current.pos
+	set(value): fight.current.pos = value
+var enemy_heading: float:
+	get: return fight.current.heading
+	set(value): fight.current.heading = value
 var player_hp := PLAYER_MAX_HP
-var enemy_hp := ENEMY_MAX_HP
-var enemy_windup := 0.0
-var enemy_recovery := 0.0
+var enemy_hp: int:
+	get: return fight.current.hp
+	set(value): fight.current.hp = value
+var enemy_windup: float:
+	get: return fight.current.windup
+	set(value): fight.current.windup = value
+var enemy_recovery: float:
+	get: return fight.current.recovery
+	set(value): fight.current.recovery = value
 var in_combat := false
 var light_time := 0.0
 var max_light_time := 1.0
@@ -99,13 +118,8 @@ var selected_slot := 0
 var cast_card: CardData
 var cast_age := 0.0
 var previous_player := START
-var previous_enemy := Vector2(11.0, 20.22)
-var previous_enemy_heading := -2.42
-var previous_stride := 0.0
 var render_player := START
 var render_enemy := Vector2(11.0, 20.22)
-var render_enemy_heading := -2.42
-var render_stride := 0.0
 var render_angle := 0.0
 var render_pitch := 0.0
 var render_fov := 78.0
@@ -117,13 +131,14 @@ func _ready() -> void:
 	add_child(sound)
 	sound.setup()
 	_build_map()
+	fight.begin(self,0)
 	field.setup(self)
 	cooldowns.resize(CardLoadout.SLOT_COUNT)
 	if practice_id > 0:
 		loadout.equip(0, library.by_id(practice_id))
-		enemy_hp = 24
 	else:
 		loadout.equip(0, library.draw_common())
+	shop.setup(self,HUD_FONT)
 	_save_checkpoint()
 	var display := SubViewport.new()
 	display.size = Vector2i(StreetView.WIDTH, StreetView.HEIGHT)
@@ -132,6 +147,7 @@ func _ready() -> void:
 	street = StreetView.new()
 	street.world = self
 	display.add_child(street)
+	shop.build_exterior(street,street.street_material)
 	display.add_child(field)
 	var view_panel := TextureRect.new()
 	view_panel.texture = display.get_texture()
@@ -142,12 +158,20 @@ func _ready() -> void:
 	add_child(view_panel)
 	_build_hud()
 	_update_screen()
-	if not OS.has_feature("web"):
+	live = get_tree().current_scene==self and practice_id==0
+	if live:
+		fresh = checkpoint.duplicate(true)
+		menu.data = Record.read(self)
+		fight.begin(self,2)
+		for m in fight.members:
+			m.heading = -PI*0.5
+		menu.open("title")
+	elif not OS.has_feature("web"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if won or player_hp <= 0 or codex.visible:
+	if won or player_hp <= 0 or codex.visible or shop.visible or menu.visible:
 		return
 	if event is InputEventMouseMotion:
 		var dragging: bool = OS.has_feature("web") and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
@@ -158,6 +182,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			fight.basic()
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			_request_cast(selected_slot)
 		elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			var step := 1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1
 			for i in 5:
@@ -170,9 +197,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var key: Key = event.physical_keycode
+	if key==KEY_B:
+		sound.music_muted = not sound.music_muted
+		field.tell("배경음악 꺼짐" if sound.music_muted else "배경음악 켜짐",1.0)
+		return
 	if key==KEY_M:
 		sound.set_muted(not sound.muted)
-		field.tell("음소거" if sound.muted else "효과음 켜짐",1.0)
+		field.tell("음소거" if sound.muted else "소리 켜짐",1.0)
+		return
+	if menu.visible:
+		menu.handle(key)
+		return
+	if shop.visible:
+		shop.handle_key(key)
 		return
 	if codex.visible:
 		if key in [KEY_C,KEY_ESCAPE]:
@@ -196,18 +233,36 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match event.physical_keycode:
 		KEY_SPACE:
-			_request_cast(selected_slot)
-		KEY_ESCAPE, KEY_TAB:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+			if in_combat and player_hp>0:
+				fight.dodge()
+			else:
+				_request_cast(selected_slot)
+		KEY_J:
+			fight.basic()
+		KEY_TAB:
+			if in_combat:
+				fight.cycle()
+			else:
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+		KEY_ESCAPE,KEY_P:
+			if live:
+				menu.open("pause")
+			else:
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 		KEY_F:
-			field.interact()
+			var nearby := shop.nearby()
+			if nearby>=0 and chapter_delay<=0 and active_cast_slot<0 and field.pending.is_empty():
+				shop.open_at(nearby)
+			elif not in_combat:
+				field.interact()
 		KEY_R:
 			if practice_parent != null:
 				_return_from_practice()
 			elif player_hp<=0:
 				_restore_checkpoint()
-			else:
-				get_tree().reload_current_scene()
+			elif live:
+				menu.previous = "pause"
+				menu.open("confirm")
 
 
 func _tick_timers(delta: float) -> void:
@@ -218,8 +273,7 @@ func _tick_timers(delta: float) -> void:
 	haste_time = maxf(0.0, haste_time - delta)
 	hidden_time = maxf(0.0, hidden_time - delta)
 	reveal_time = maxf(0.0, reveal_time - delta)
-	slow_time = maxf(0.0, slow_time - delta)
-	stun_time = maxf(0.0, stun_time - delta)
+	strike_time = maxf(0.0,strike_time-delta)
 	field.tick(delta)
 	light_time = maxf(0.0, light_time - delta)
 	light_rise = move_toward(light_rise, 1.0 if light_time > 0.0 else 0.0, delta * 5.8)
@@ -227,25 +281,28 @@ func _tick_timers(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if won or player_hp <= 0 or codex.visible:
+	if won or player_hp <= 0 or codex.visible or shop.visible or menu.visible:
 		return
 	previous_player = player
-	previous_enemy = enemy
-	previous_enemy_heading = enemy_heading
-	previous_stride = enemy_stride
+	for m in fight.members:
+		m.prev = m.pos
 	_tick_timers(delta)
 	if player_hp>0:
 		_update_projectile(delta)
 		_move_player(delta)
-		_move_enemy(delta)
+		fight.tick(delta)
+		if Input.is_physical_key_pressed(KEY_J) or (Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
+			fight.basic()
 	if chapter_delay>0.0 and player_hp>0:
 		chapter_delay = maxf(0.0,chapter_delay-delta)
 		if chapter_delay<=0.0:
 			_next_watch()
-	if player_hp>0 and practice_id==0 and enemy_hp == 0 and stage==2 and player.distance_to(EXIT) < 0.55:
+	if player_hp>0 and practice_id==0 and cleared() and player.distance_to(EXIT) < 0.55:
 		won = true
 		sound.cue("victory")
 	if won or player_hp <= 0:
+		if live:
+			menu.open("victory" if won else "death")
 		active_cast_slot = -1
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		return
@@ -261,14 +318,17 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if codex.visible:
+	if live or practice_id>0:
+		var paused: bool = codex.visible or (menu.visible and menu.mode!="title")
+		sound.score(delta,in_combat and player_hp>0,shop.visible,paused)
+		sound.chant.stream_paused = paused or shop.visible
+	if codex.visible or shop.visible or menu.visible:
 		return
 	var interp := clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
 	render_fraction = interp / Engine.physics_ticks_per_second
 	render_player = previous_player.lerp(player, interp)
-	render_enemy = previous_enemy.lerp(enemy, interp)
-	render_enemy_heading = lerp_angle(previous_enemy_heading, enemy_heading, interp)
-	render_stride = lerpf(previous_stride, enemy_stride, interp)
+	fight.project(interp)
+	render_enemy = fight.current.render_pos
 	var response := 1.0 - exp(-25.0 * delta)
 	render_angle = lerp_angle(render_angle, angle, response)
 	render_pitch = lerpf(render_pitch, pitch, response)
@@ -279,9 +339,12 @@ func _process(delta: float) -> void:
 
 
 func _move_player(delta: float) -> void:
-	if OS.has_feature("web"):
-		var turn := float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
-		angle = wrapf(angle + turn * delta * 2.35, -PI, PI)
+	if fight.dash_time>0:
+		fight.step_dash(delta)
+		fov = lerpf(fov,88.0,delta*12)
+		return
+	var turn := float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
+	angle = wrapf(angle + turn * delta * 2.35, -PI, PI)
 	var y := float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP))
 	var x := float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT))
 	var direction := Vector2(x, y).normalized().rotated(angle)
@@ -299,77 +362,16 @@ func _move_player(delta: float) -> void:
 	step_phase += velocity.length() * 8.0 * delta
 
 
-func _move_enemy(delta: float) -> void:
-	if enemy_hp <= 0:
-		return
-	if hidden_time > 0.0:
-		in_combat = false
-	if stun_time > 0.0 or field.divert(delta) or hidden_time > 0.0:
-		enemy_windup = 0.0
-		enemy_stride = move_toward(enemy_stride, 0.0, delta * 2.3)
-		return
-	var offset := player - enemy
-	var distance := offset.length()
-	var clear := _has_path(enemy, player)
-	if in_combat and (distance > 3.5 or not clear):
-		in_combat = false
-		enemy_windup = 0.0
-	if not in_combat and clear and distance < field.aggro_radius():
-		in_combat = true
-	if not in_combat:
-		_patrol_enemy(delta)
-		return
-	enemy_heading = lerp_angle(enemy_heading, atan2(offset.x, -offset.y), 1.0 - exp(-7.5 * delta))
-	enemy_recovery = maxf(0.0, enemy_recovery - delta)
-	if enemy_windup > 0.0:
-		enemy_stride = move_toward(enemy_stride, 0.0, delta * 2.3)
-		enemy_windup -= delta
-		if enemy_windup <= 0.0:
-			enemy_recovery = 1.5
-			if distance < [0.53,0.88,0.68][stage] and clear and not field.active("disarmed"):
-				field.wound(true)
-				if stage==2:
-					field.enable("mired",0.7)
-		return
-	if clear and distance < [0.44,0.73,0.54][stage]:
-		enemy_stride = move_toward(enemy_stride, 0.0, delta * 2.3)
-		if enemy_recovery == 0.0 and not field.active("disarmed"):
-			enemy_windup = WINDUP_TIME
-		return
-	_step_enemy(offset.normalized(), [0.78,0.67,1.02][stage], delta)
-
-
-func _patrol_enemy(delta: float) -> void:
-	patrol_pause = maxf(0.0, patrol_pause - delta)
-	if patrol_pause > 0.0:
-		enemy_stride = move_toward(enemy_stride, 0.0, delta * 2.3)
-		return
-	var target: Vector2 = WATCH[stage] + Vector2.RIGHT * patrol_direction * 0.64
-	var offset := target - enemy
-	if offset.length() < 0.09:
-		patrol_direction *= -1.0
-		patrol_pause = 0.56
-		return
-	enemy_heading = lerp_angle(enemy_heading, atan2(offset.x, -offset.y), 1.0 - exp(-6.0 * delta))
-	_step_enemy(offset.normalized(), 0.41, delta)
+func cleared() -> bool:
+	return practice_id==0 and fight.wave==Combat.WAVES.size()-1 and fight.alive()==0
 
 
 func _step_enemy(direction: Vector2, speed: float, delta: float) -> void:
-	if field.active("root"):
-		return
-	if slow_time>0.0:
-		speed *= 0.36
-	if field.active("wet"):
-		speed *= 0.73
-	var next := _slide(enemy, direction * speed * delta, 0.15)
-	var distance := next.distance_to(enemy)
-	enemy = next
-	enemy_gait += distance * 23.0
-	enemy_stride = move_toward(enemy_stride, sin(enemy_gait) * minf(distance * 24.0, 0.43), delta * 4.0)
+	fight._advance(fight.current,direction,speed,delta)
 
 
 func _request_cast(slot: int) -> void:
-	if active_cast_slot >= 0 or player_hp <= 0 or won or codex.visible:
+	if active_cast_slot >= 0 or player_hp <= 0 or won or codex.visible or shop.visible or menu.visible:
 		return
 	var card := loadout.card_at(slot)
 	if card == null:
@@ -388,7 +390,13 @@ func _request_cast(slot: int) -> void:
 
 
 func _release_card() -> void:
-	var targeting := in_combat and enemy_hp > 0 and _has_path(player, enemy)
+	if in_combat:
+		fight.pick()
+		if not fight.aimable():
+			cooldowns[active_cast_slot] = 0.0
+			field.tell("적을 바라보세요 · Tab 대상 전환",1.1)
+			return
+	var targeting := in_combat and enemy_hp>0
 	if not targeting:
 		if cast_card.explore.size()==1:
 			cooldowns[active_cast_slot] = 0.0
@@ -396,9 +404,10 @@ func _release_card() -> void:
 		field.tell(cast_card.explore[0],1.8)
 		field.run(cast_card.explore,cast_card.rank,false)
 		return
+	fight.shot_index = fight.target
 	shot_card = cast_card
 	shot_tint = cast_card.tint
-	shot_damage = cast_card.power + field.shot_bonus()
+	shot_damage = cast_card.power + field.shot_bonus() + weapon_level + fight.bonus()
 	fiery_shot = cast_card.battle.has("fireball") or cast_card.battle.has("burn")
 	if fiery_shot:
 		sound.cue("fire")
@@ -417,46 +426,87 @@ func _hit_enemy(at: Vector2) -> void:
 	fire_impact = at
 	fire_effect = IMPACT_TIME
 	field.tell(shot_card.battle[0],1.5)
-	field.run(shot_card.battle,shot_card.rank,true)
+	var plan := shot_card.battle
+	sound.spell(plan)
+	field.run(plan,shot_card.rank,true)
 	_damage_enemy(shot_damage)
+	# Secondary hits use the impact point, never apply self buffs twice.
+	var spread := 0.0
+	if plan.has("storm") or plan.has("shock"):
+		spread = 1.8
+	elif fiery_shot or plan.has("burst") or plan.has("triple") or plan.has("gust"):
+		spread = 1.08
+	elif plan.has("freeze") or plan.has("stasis"):
+		spread = 0.96
+	if spread>0:
+		for i in fight.members.size():
+			var m := fight.members[i]
+			if i==fight.shot_index or m.hp<=0 or m.pos.distance_to(at)>spread or not _has_path(at,m.pos):
+				continue
+			if plan.has("freeze") or plan.has("stasis"):
+				m.stun = maxf(m.stun,1.35)
+			_damage_enemy(maxi(1,floori(shot_damage*0.5)),i)
 
 
-func _damage_enemy(amount: int) -> void:
-	if enemy_hp<=0:
+func _damage_enemy(amount: int, index := -1) -> void:
+	var m: Dictionary = fight.current if index<0 else fight.members[index]
+	if m.hp<=0:
 		return
-	enemy_hp = maxi(0,enemy_hp-amount)
-	sound.cue("hit" if enemy_hp>0 else "bell")
-	if enemy_hp>0:
+	m.damage = mini(amount,m.hp)
+	m.flash = 0.16
+	m.hp -= m.damage
+	if m.kind==2:
+		fight.interrupt_ritual(m.damage)
+	sound.strike(m.kind,m.damage,m.hp<=0)
+	if m.hp>0:
+		return
+	m.windup = 0.0
+	if practice_id==0 and not m.undead:
+		fight.kills += 1
+		var bounty := 2 if m.kind in [0,1,2,5] else 1
+		field.coins += bounty
+		fight.earned += bounty
+		field.tell("%s 처치 · 동전 +%d" % [m.name,bounty],1.1)
+	if fight.alive()>0:
 		return
 	in_combat = false
-	enemy_windup = 0.0
+	fight.orbs.clear()
+	fight.alert = 0.0
+	sound.cue("bell")
 	if practice_id>0:
 		chapter_delay = 2.0
 		return
-	if stage<2:
-		chapter_delay = 1.2
+	if cleared():
+		_save_checkpoint()
+		field.tell("종소리가 멎었다 · 북문이 열렸다",4.0)
+		return
+	chapter_delay = 1.45
+	if fight.wave in [0,2,4]:
 		var excluded := []
 		for i in 5:
 			if loadout.card_at(i):
 				excluded.append(loadout.card_at(i).catalog_id)
-		if not field.give(library.draw_rank(stage*2,excluded)):
+		var rank: int = {0:0,2:2,4:3}[fight.wave]
+		if not field.give(library.draw_rank(rank,excluded)):
 			field.coins += 2
-			field.tell("주머니가 가득 찼다 · 동전 +2")
-	else:
-		field.tell("종소리가 멎었다 · 북문이 열렸다",4.0)
+			fight.earned += 2
+			field.tell("카드 대신 동전 +2",1.45)
 
 
 func _update_projectile(delta: float) -> void:
-	if shot_duration <= 0.0:
+	if shot_duration<=0.0:
 		return
-	if enemy_hp > 0 and _has_path(shot_origin, enemy):
-		shot_target = shot_target.lerp(enemy, minf(delta * 12.0, 1.0))
+	var victim := fight.members[fight.shot_index]
+	if victim.hp>0 and _has_path(shot_origin,victim.pos):
+		shot_target = shot_target.lerp(victim.pos,minf(delta*12,1.0))
 	shot_age += delta
-	if shot_age < shot_duration:
+	if shot_age<shot_duration:
 		return
 	shot_duration = 0.0
-	if enemy_hp > 0 and enemy.distance_to(shot_target) < 0.44 and _has_path(shot_origin, enemy):
+	if victim.hp>0 and victim.pos.distance_to(shot_target)<0.44 and _has_path(shot_origin,victim.pos):
+		fight.actor = fight.shot_index
 		_hit_enemy(shot_target)
+		fight.actor = -1
 
 
 func _slide(at: Vector2, motion: Vector2, radius: float) -> Vector2:
@@ -531,6 +581,14 @@ func visible_sprites() -> Array[Dictionary]:
 	var props: Array[Dictionary] = []
 	if shot_duration > 0.0:
 		_draw_fire_trail(props)
+	if strike_time>0.0:
+		var t := 1.0-strike_time/0.135
+		for j in 8:
+			var phase := clampf(t*1.7+0.1-j*0.067,0.0,1.0)
+			props.append({"position":strike_from.lerp(strike_to,phase),
+				"image":SPARK, "tint":Color("#a4d6ff").lerp(Color.WHITE,1.0-j*0.11),
+				"height":0.065-j*0.005,"elevation":lerpf(0.395,0.35,phase),
+				"opacity":(1.0-t)*(1.0-j*0.10)})
 	if fire_effect > 0.0:
 		_draw_fire_impact(props)
 	return props
@@ -602,6 +660,10 @@ func _shape_houses() -> void:
 				style = west[y-23]
 			elif x==12 and y>=22 and y<=27:
 				style = east[y-22]
+			elif x==18 and y==20:
+				style = 7
+			elif x==35 and y==24:
+				style = 5
 			elif x in [40,44] and y==5:
 				style = 10
 			map[i] = style
@@ -703,15 +765,24 @@ func _build_hud() -> void:
 	card_arm.slot_pressed.connect(_request_cast)
 	layer.add_child(card_arm)
 	card_arm.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var crosshair := ColorRect.new()
 	crosshair.position = Vector2(239, 127)
 	crosshair.size = Vector2(2, 2)
 	crosshair.color = Color("#f2e1b5")
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(crosshair)
+	layer.add_child(battle_hud)
+	battle_hud.setup(self,HUD_FONT)
+	layer.add_child(shop)
+	shop.visibility_changed.connect(_shop_changed)
 	layer.add_child(codex)
 	codex.setup(library,HUD_FONT)
 	codex.practice.connect(_practice)
+	var cover := CanvasLayer.new()
+	cover.layer = 4
+	cover.transform = layer.transform
+	add_child(cover)
+	cover.add_child(menu)
+	menu.setup(self,HUD_FONT)
 
 
 func _bearing(target: Vector2) -> String:
@@ -761,6 +832,11 @@ func _turn_to(goal: Vector2) -> String:
 func _update_hud() -> void:
 	var title := "체력 %d / %d   ·   동전 %d" % [player_hp, PLAYER_MAX_HP,field.coins]
 	var practice := practice_id>0
+	var plain := not in_combat or won or player_hp<=0
+	status.visible = plain
+	objective.visible = plain
+	guide.visible = plain
+	crosshair.visible = plain and player_hp>0 and not won
 	guide.text = ""
 	controls.visible = not won and player_hp>0 and not in_combat
 	if won or player_hp <= 0:
@@ -774,19 +850,15 @@ func _update_hud() -> void:
 		for label in card_labels:
 			label.text = ""
 		return
-	if in_combat:
-		title = "체력 %d / %d    %s %d / %d" % [player_hp,PLAYER_MAX_HP,WARDENS[stage],enemy_hp,24 if practice else STRENGTH[stage]]
-		if enemy_windup > 0.0:
-			title += "   ·   공격 임박"
-	else:
-		title += "   ·   " + _area()
-	status.text = title
+	status.text = title + "   ·   " + _area()
 	if practice:
 		objective.text = "연습 중   ·   R 본편 복귀   ·   C 카드 변경"
-	elif enemy_hp<=0:
-		objective.text = "북문 탈출   ·   " + _bearing(EXIT) if stage==2 else "봉인이 풀렸다"
-	else:
-		objective.text = "%d / 3   %s 처치   ·   %s" % [stage+1, WARDENS[stage], _bearing(enemy) if in_combat else _turn_to(enemy)]
+	elif cleared():
+		objective.text = "북문 탈출   ·   " + _bearing(EXIT)
+	elif fight.alive()==0:
+		objective.text = fight.title+"  ·  격퇴"
+	elif not in_combat:
+		objective.text = "%d / %d   %s   ·   %s" % [fight.wave+1, Combat.WAVES.size(), fight.title, _turn_to(enemy)]
 	if field.active("ping"):
 		guide.text = field.compass + "  ·  " + _bearing(field.current_target)
 	elif field.active("scan") and enemy_hp>0:
@@ -797,9 +869,12 @@ func _update_hud() -> void:
 			var cell := Vector2i((player+Vector2.UP.rotated(angle)*(face.x+0.01)).floor())
 			guide.text = street.buildings.trade_at(cell)
 		elif stage==0 and player.distance_to(START)<0.65 and loadout.card_at(1)==null:
-			guide.text = "앞쪽 왼편의 보물함에서 레어 카드 획득"
-	notice.text = field.prompt
-	if not field.pending.is_empty():
+			guide.text = "왼쪽 상점  ·  오른쪽 무료 보물함"
+	notice.text = field.prompt if not in_combat else ""
+	var near := shop.nearby()
+	if near>=0 and chapter_delay<=0:
+		notice.text = "F   " + shop.TITLES[near] + " 들어가기"
+	elif not in_combat and not field.pending.is_empty():
 		notice.text = "%s 교체  1~5 선택 · Esc 취소" % field.pending.card.title
 	elif field.active("message"):
 		notice.text = field.message
@@ -840,52 +915,76 @@ func _update_screen() -> void:
 	card_arm.display(selected_slot, active_cast_slot, cast_age + render_fraction if active_cast_slot >= 0 else 0.0)
 
 
+func _start_new() -> void:
+	checkpoint = fresh.duplicate(true)
+	checkpoint.slots[0] = library.draw_common()
+	field.explored = checkpoint.explored.duplicate()
+	field._chart_count = -1
+	_restore_checkpoint()
+	shop.stock.clear()
+	shop.sold.clear()
+	shop.setup(self,HUD_FONT)
+	_save_checkpoint()
+
+
 func _save_checkpoint() -> void:
 	var slots := []
 	for i in 5:
 		slots.append(loadout.card_at(i))
-	checkpoint = {"stage":stage, "player":player, "angle":angle, "slots":slots,
+	var roster := []
+	var undead := []
+	for m in fight.members:
+		roster.append(m.hp)
+		undead.append(m.undead)
+	checkpoint = {"roster":roster,"undead":undead,"ritual":fight.ritual_used,"player_hp":player_hp,"explored":field.explored.duplicate(),
+		"wave":fight.wave,"kills":fight.kills,"perfects":fight.perfects,"earned":fight.earned,
+		"shop":shop.snapshot(),"weapon":weapon_level, "player":player, "angle":angle, "slots":slots,
 		"selected":selected_slot, "items":field.items.duplicate(true), "coins":field.coins, "saved":field.saved,
 		"bells":field.bells,"blessing":field.bells==3 and field.active("rescue")}
+	if live and not Record.write(checkpoint):
+		field.tell("이 기기에 저장할 수 없어 이번 실행 중에만 기록됩니다.",4.0)
 
 
-func _reset_watch() -> void:
-	enemy = WATCH[stage]
-	previous_enemy = enemy
-	enemy_hp = 24 if practice_id>0 else STRENGTH[stage]
-	enemy_windup = 0.0
-	enemy_recovery = 0.0
-	stun_time = 0.0
-	slow_time = 0.0
-	patrol_pause = 1.5
-	in_combat = false
+func _shop_changed() -> void:
+	if not shop.visible and practice_id==0 and not won and player_hp>0 and chapter_delay<=0:
+		_save_checkpoint()
+		card_arm.queue_redraw()
+
+
+func _reset_watch(index: int) -> void:
+	fight.begin(self,index)
+	render_enemy = enemy
+	strike_time = 0.0
+	shot_duration = 0.0
 	field.delayed.clear()
-	field.tracks.clear()
 	field.sites.patrol = [enemy]
-	for effect in ["brand","wet","root","blind","blocked","disarmed","scorch_tick"]:
-		field.timers.erase(effect)
+	for key: String in field.timers.keys():
+		if key.begins_with("@"):
+			field.timers.erase(key)
 
 
 func _next_watch() -> void:
-	if practice_id==0:
-		stage += 1
-	_reset_watch()
-	player_hp = PLAYER_MAX_HP
+	_reset_watch(fight.wave+1 if practice_id==0 else 0)
+	player_hp = PLAYER_MAX_HP if fight.wave in [0,1,3,5] else mini(PLAYER_MAX_HP,player_hp+1)
 	if practice_id==0:
 		_save_checkpoint()
-		field.tell("경계 해제 · 체력 회복 · 재시작 지점 기록",2.4)
+		field.tell("구간 기록 · 다음 전투   "+fight.title,2.0)
 
 
-func _restore_checkpoint() -> void:
+func _restore_checkpoint(retry := true) -> void:
 	won = false
 	chapter_delay = 0.0
-	stage = checkpoint.stage
+	weapon_level = checkpoint.weapon
+	shop.restore(checkpoint.shop)
+	fight.kills = checkpoint.kills
+	fight.perfects = checkpoint.perfects
+	fight.earned = checkpoint.earned
 	player = checkpoint.player
 	previous_player = player
 	angle = checkpoint.angle
 	pitch = 0.0
 	velocity = Vector2.ZERO
-	player_hp = PLAYER_MAX_HP
+	player_hp = PLAYER_MAX_HP if retry else checkpoint.player_hp
 	selected_slot = checkpoint.selected
 	for i in 5:
 		loadout.equip(i,null)
@@ -910,7 +1009,15 @@ func _restore_checkpoint() -> void:
 	if checkpoint.blessing:
 		field.enable("rescue",3600.0)
 	field.prompt = ""
-	_reset_watch()
+	_reset_watch(checkpoint.wave)
+	fight.ritual_used = checkpoint.ritual
+	for i in checkpoint.roster.size():
+		if checkpoint.undead[i]:
+			fight.awaken(fight.members[i])
+		fight.members[i].hp = checkpoint.roster[i]
+	fight.pick()
+	field._chart_count = -1
+	route_start = Vector2i(-1,-1)
 	card_arm.queue_redraw()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -923,6 +1030,8 @@ func _practice(id: int) -> void:
 	trial.practice_parent = original
 	trial.practice_id = id
 	trial.sound.muted = sound.muted
+	trial.sound.music_muted = sound.music_muted
+	sound.suspend()
 	if practice_parent==null:
 		process_mode = Node.PROCESS_MODE_DISABLED
 		visible = false
@@ -936,6 +1045,8 @@ func _practice(id: int) -> void:
 
 func _return_from_practice() -> void:
 	practice_parent.sound.set_muted(sound.muted)
+	practice_parent.sound.music_muted = sound.music_muted
+	practice_parent.sound.resume()
 	practice_parent.visible = true
 	practice_parent.status.get_parent().visible = true
 	practice_parent.street.get_parent().render_target_update_mode = SubViewport.UPDATE_ALWAYS

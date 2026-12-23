@@ -23,7 +23,7 @@ func _run() -> void:
 	await _check_exploration()
 	_check_bells()
 	_check_chapters()
-	print("PASS: 52x44 city, 3 bridges, dry paths to all wardens and exit, visited-only maps, checkpoint and victory")
+	print("PASS: 52x44 city, 3 bridges, dry paths to all 7 encounters and exit, visited-only maps, checkpoint and victory")
 	quit()
 
 
@@ -55,8 +55,12 @@ func _check_river() -> void:
 
 
 func _check_routes() -> void:
-	assert(city.WATCH.size() == 3)
-	for target: Vector2 in [city.WATCH[0], city.WATCH[1], city.WATCH[2], city.EXIT]:
+	assert(city.Combat.WAVES.size() == 7)
+	var destinations: Array[Vector2] = [city.EXIT]
+	for encounter in city.Combat.WAVES:
+		for actor in encounter[2]:
+			destinations.append(Vector2(actor[2],actor[3]))
+	for target in destinations:
 		assert(not city._blocked(target, FOOTPRINT))
 		field._path(target)
 		var points: PackedVector2Array = field.route
@@ -126,14 +130,22 @@ func _check_chapters() -> void:
 	city._physics_process(TICK)
 	assert(not city.won)
 	city.player = city.START
-	for chapter in 3:
-		assert(city.stage == chapter and city.enemy_hp == city.STRENGTH[chapter])
-		city._damage_enemy(99)
-		assert(city.enemy_hp == 0 and not city.won)
-		for i in 90:
+	var defeated := 0
+	for wave in city.Combat.WAVES.size():
+		var encounter: Array = city.Combat.WAVES[wave]
+		assert(city.stage == encounter[0] and city.fight.wave == wave)
+		assert(city.fight.alive() == encounter[2].size())
+		for i in encounter[2].size():
+			assert(city.fight.members[i].hp == encounter[2][i][1])
+			city._damage_enemy(99,i)
+			defeated += 1
+			assert(city.fight.kills == defeated)
+			assert(city.fight.alive() == encounter[2].size()-i-1)
+		assert(city.fight.alive() == 0 and not city.won)
+		for i in 100:
 			city._physics_process(TICK)
 		assert(not city.won)
-		if chapter == 0:
+		if wave == 0:
 			var reward: int = city.loadout.card_at(1).catalog_id
 			var coins: int = field.coins
 			city.loadout.equip(1, null)
@@ -143,13 +155,15 @@ func _check_chapters() -> void:
 			city.enemy_hp = 1
 			city.player = city.EXIT
 			city._restore_checkpoint()
-			assert(city.stage == 1 and city.player_hp == city.PLAYER_MAX_HP and not city.won)
+			assert(city.fight.wave == 1 and city.player_hp == city.PLAYER_MAX_HP and not city.won)
 			assert(city.player.is_equal_approx(city.START) and field.coins == coins)
 			assert(city.loadout.card_at(1).catalog_id == reward)
 			assert(city.cooldowns[1] == 0.0)
-		elif chapter == 1:
-			assert(city.loadout.card_at(2) != null)
-	assert(city.enemy_hp == 0)
+		elif wave == 2:
+			assert(city.loadout.card_at(2).rank == 2)
+		elif wave == 4:
+			assert(city.loadout.card_at(3).rank == 3)
+	assert(city.cleared() and city.fight.alive() == 0)
 	city.player = city.EXIT
 	city._physics_process(TICK)
 	assert(city.won)

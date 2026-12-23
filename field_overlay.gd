@@ -39,7 +39,11 @@ func draw_guides(field: Node) -> void:
 	var enemy_known: bool = game.enemy_hp > 0 and (game.reveal_time > 0.0 or field.active("scan") or field.active("brand"))
 	if enemy_known:
 		_draw_quarry(field, camera)
+	if game.in_combat:
+		draw_set_transform(Vector2(103,3),0.0,Vector2.ONE*(2.0/3.0))
 	_draw_chart(field, enemy_known)
+	if game.in_combat:
+		draw_set_transform(Vector2.ZERO)
 
 
 func _chart_at(at: Vector2) -> Vector2:
@@ -141,10 +145,15 @@ func _draw_chart(field: Node, enemy_known: bool) -> void:
 				"shrine": _cross(p, hue, 1)
 				"coin": draw_rect(Rect2(p, Vector2.ONE), hue.lightened(0.2))
 				_: draw_rect(Rect2(p, Vector2.ONE), hue)
+	for pos in game.shop.locations:
+		if _chart_known(field,pos):
+			_diamond(_chart_at(pos),2,AMBER)
 	if field.active("mark") and _chart_known(field, field.saved):
 		_cross(_chart_at(field.saved), AMBER, 1)
-	if (enemy_known or atlas) and game.enemy_hp > 0 and _chart_known(field, game.render_enemy):
-		_cross(_chart_at(game.render_enemy), VERMILION, 1)
+	if enemy_known or atlas or game.in_combat:
+		for m in game.fight.members:
+			if m.hp>0 and _chart_known(field,m.render_pos):
+				_cross(_chart_at(m.render_pos),VERMILION,1)
 	var here: Vector2 = _chart_at(game.render_player)
 	var aim := Vector2.UP.rotated(game.render_angle)
 	var side := aim.orthogonal()
@@ -205,11 +214,13 @@ func _draw_quarry(field: Node, camera: Camera3D) -> void:
 	if field.active("track"):
 		for at in field.tracks:
 			_floor_dot(camera, at, Color(VERMILION, 0.56))
+	if game.in_combat:
+		return
 	if not pin.is_finite() or not BOUNDS.has_point(pin):
 		_guide_pin(camera, game.render_enemy, 0.42, VERMILION, true)
 		return
 	if field.active("scan"):
-		var maximum: int = 24 if game.practice_id > 0 else game.STRENGTH[game.stage]
+		var maximum: int = game.fight.current.max_hp
 		var stride := mini(4, floori(48.0 / maximum))
 		var width := maximum * stride
 		var left := clampf(pin.x - width * 0.5, 2, 318 - width)
@@ -218,7 +229,7 @@ func _draw_quarry(field: Node, camera: Camera3D) -> void:
 		for hp in mini(game.enemy_hp, maximum):
 			draw_rect(Rect2(start + Vector2(hp * stride, 0), Vector2(stride - 1, 3)), VERMILION)
 		if game.enemy_windup > 0.0:
-			var windup: float = 1.0 - game.enemy_windup / game.WINDUP_TIME
+			var windup: float = 1.0 - game.enemy_windup / game.fight.current.windup_max
 			draw_rect(Rect2(pin.x - 10, pin.y, roundf(windup * 20), 1), AMBER)
 	draw_polyline(PackedVector2Array([pin + Vector2(-3, 1), pin + Vector2(0, 4), pin + Vector2(3, 1)]),
 		PAPER if field.active("brand") else VERMILION, 1.5)

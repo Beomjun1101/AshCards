@@ -5,6 +5,11 @@ extends Node
 # noise with the absolute value specifying the smoothing coefficient.
 const RATE := 12000
 const LAYERS := {
+	"dodge": [[0,0.24,-0.14,0,0.75,0.05],[0,0.22,135,44,0.31,0.025]],
+	"parry": [[0,0.32,986,938,0.31,0.004],[0.055,0.53,1479,1450,0.23,0.004]],
+	"dart": [[0,0.11,-0.61,0,0.37,0.004],[0,0.17,612,140,0.28,0.014]],
+	"orb": [[0,0.39,280,127,0.39,0.022],[0,0.36,-0.19,0,0.51,0.046]],
+	"warning": [[0,0.68,210,480,0.25,0.17],[0,0.61,219,434,0.22,0.13]],
 	"coin": [[0,0.15,1318,1318,0.28,0.004], [0.039,0.26,1760,1760,0.21,0.004]],
 	"chest": [[0,0.16,-0.39,0,0.38,0.008], [0,0.25,132,62,0.48,0.009],
 		[0.118,0.20,493,421,0.19,0.006], [0.153,0.32,659,658,0.16,0.012]],
@@ -31,9 +36,37 @@ const LAYERS := {
 		[0.046,0.135,-0.23,0,0.38,0.022]]
 }
 
+const TRACKS := [
+	preload("res://art/audio/ashriver.ogg"),
+	preload("res://art/audio/martial.ogg"),
+	preload("res://art/audio/merchant.ogg")
+]
+const RITUAL := preload("res://art/audio/ritual0.wav")
+const BANK := {
+	"draw":[preload("res://art/audio/draw0.wav"),preload("res://art/audio/draw1.wav")],
+	"loose":[preload("res://art/audio/loose0.wav"),preload("res://art/audio/loose1.wav")],
+	"blade":[preload("res://art/audio/blade0.wav"),preload("res://art/audio/blade1.wav"),
+		preload("res://art/audio/blade2.wav"),preload("res://art/audio/blade3.wav")],
+	"steel":[preload("res://art/audio/steel0.wav"),preload("res://art/audio/steel1.wav"),
+		preload("res://art/audio/steel2.wav"),preload("res://art/audio/steel3.wav"),
+		preload("res://art/audio/steel4.wav"),preload("res://art/audio/steel5.wav")],
+	"rime":[preload("res://art/audio/rime0.wav"),preload("res://art/audio/rime1.wav")],
+	"impact":[preload("res://art/audio/impact0.wav"),preload("res://art/audio/impact1.wav")]
+}
+var music: Array[AudioStreamPlayer] = []
+var music_muted := false
+var last_take := {}
+var mix_weights := [0.0,0.0,0.0]
+var cursors := [0.0,0.0,0.0]
+var playing := -1
+var duck := 0.0
+var rest := 0.0
 var samples := {}
 var voices: Array[AudioStreamPlayer] = []
-var muted := false
+# Fast, headless simulations can outrun the dummy audio thread.
+var muted := DisplayServer.get_name()=="headless"
+var last_strike := -1
+var chant := AudioStreamPlayer.new()
 var pending := LAYERS.keys()
 var requested := {}
 var preparing := ""
@@ -51,7 +84,17 @@ var pitch_rng := RandomNumberGenerator.new()
 func setup() -> void:
 	if not voices.is_empty():
 		return
-	for i in 8:
+	for track in TRACKS:
+		var player := AudioStreamPlayer.new()
+		add_child(player)
+		player.stream = track
+		player.volume_db = -65.0
+		player.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
+		music.append(player)
+	add_child(chant)
+	chant.stream = RITUAL
+	chant.volume_db = -6
+	for i in 20:
 		var voice := AudioStreamPlayer.new()
 		add_child(voice)
 		voices.append(voice)
@@ -73,17 +116,153 @@ func _process(_delta: float) -> void:
 	_bake(preparing)
 
 
+# Leave a short release between encounters. Muting affects only this game.
+func score(delta: float, combat: bool, store: bool, quiet: bool) -> void:
+	rest = 1.5 if combat else maxf(0.0,rest-delta)
+	duck = maxf(0.0,duck-delta)
+	playing = 2 if store else (1 if rest>0 else 0)
+	if muted or music_muted:
+		playing = -1
+	for i in music.size():
+		var bus := music[i]
+		var goal := 1.0 if i==playing else 0.0
+		var rate := 12.0 if playing<0 else (1.7 if i==1 else 1.22)
+		mix_weights[i] = move_toward(mix_weights[i],goal,delta*rate)
+		if mix_weights[i]>0.0:
+			var dim := (6.5 if quiet else 0.0) + duck*8.0
+			bus.volume_db = linear_to_db(mix_weights[i])-dim-[5.0,9.0,7.0][i]
+			if not bus.playing:
+				bus.play(cursors[i])
+		elif bus.playing:
+			cursors[i] = fmod(bus.get_playback_position(),bus.stream.get_length())
+			bus.stop()
+
+
+func suspend() -> void:
+	chant.stream_paused = true
+	for bus in music:
+		bus.stream_paused = true
+
+
+func resume() -> void:
+	chant.stream_paused = false
+	for bus in music:
+		bus.stream_paused = false
+
+
 func set_muted(value: bool) -> void:
 	if muted == value:
 		return
 	muted = value
 	if muted:
+		chant.stop()
 		requested.clear()
 		for voice in voices:
 			if voice.playing:
 				var fade := voice.create_tween()
 				fade.tween_property(voice, "volume_db", -65.0, 0.032)
 				fade.tween_callback(voice.stop)
+
+
+func _voice(stream: AudioStream, db: float, speed: float) -> void:
+	for voice in voices:
+		if not voice.playing:
+			voice.stream = stream
+			voice.volume_db = db
+			voice.pitch_scale = speed
+			voice.play()
+			return
+
+
+# Choose an actual alternate recording before varying pitch and intensity.
+func variant(key: String, db := -12.0, speed := 1.0) -> void:
+	if muted:
+		return
+	var choices: Array = BANK[key]
+	var index := pitch_rng.randi_range(0,choices.size()-1)
+	if index==last_take.get(key,-1):
+		index = (index+1)%choices.size()
+	last_take[key] = index
+	_voice(choices[index],db+pitch_rng.randf_range(-1,0.5),speed*pitch_rng.randf_range(0.91,1.08))
+
+
+func enemy_attack(kind: int,ranged: bool) -> void:
+	if kind==4:
+		variant("draw",-7,0.78)
+	elif ranged:
+		cue("warning")
+		cue("bell")
+	else:
+		variant("blade",-9.0,[0.88,0.76,0.66,1.14,1.0,0.60][kind])
+		if kind in [1,5]:
+			variant("steel",-18.0,0.72)
+
+
+func release_arrow() -> void:
+	variant("loose",-6,0.83)
+	variant("blade",-14,1.41)
+
+
+func ritual(start: bool) -> void:
+	if start and not muted:
+		duck = 0.72
+		chant.play()
+	else:
+		chant.stop()
+
+
+func strike(kind: int, damage: int, fatal: bool) -> void:
+	if muted:
+		return
+	# An explosion may hit a whole group on a single physics tick.
+	if last_strike==Engine.get_physics_frames():
+		return
+	last_strike = Engine.get_physics_frames()
+	if fatal:
+		duck = 0.4
+	if kind in [1,5]:
+		variant("steel",-9.0 if fatal else -13.5,0.78 if kind==5 else 0.98)
+	elif damage>=3 or fatal:
+		variant("impact",-13.5,0.78 if fatal else 1.12)
+	elif kind==4:
+		cue("wood")
+	else:
+		variant("blade",-14.0,0.72)
+	cue("hit")
+
+
+func spell(plan: Array) -> void:
+	if muted:
+		return
+	duck = 0.32
+	# Each plan starts with the title, followed by actions such as "lure:left".
+	for i in range(1,plan.size()):
+		match plan[i].get_slice(":",0):
+			"freeze","slow","wet","flash","stasis","splash":
+				variant("rime",-9.5)
+			"shock","storm":
+				variant("rime",-13,1.42)
+				variant("impact",-12,1.44)
+			"fireball","burn","burst","scorch","brand":
+				variant("impact",-8,0.92)
+			"shield","parry","bash","ward","barrier","anchor","disarm":
+				variant("steel",-9,0.87)
+			"snare","root","trap":
+				cue("trap")
+			"veil","screen","blink","retreat","dash","hidden":
+				cue("page")
+				variant("blade",-14,0.88)
+			"lure","echo","track","scan","beacon","light":
+				cue("orb")
+				variant("rime",-16,0.65)
+			"heal","cleanse","rescue":
+				cue("heal")
+			"stagger","wallstrike","pull","push","gust":
+				variant("impact",-11,1.3)
+			_:
+				continue
+		return
+	variant("blade",-11,1.30)
 
 
 func cue(key: String) -> void:
@@ -96,15 +275,15 @@ func cue(key: String) -> void:
 			pending.erase(key)
 			pending.append(key)
 		return
-	var foot := key == "stone" or key == "wood"
-	for voice in voices:
-		if voice.playing:
-			continue
-		voice.stream = samples[key]
-		voice.volume_db = -16.5 if foot else -11.0
-		voice.pitch_scale = pitch_rng.randf_range(0.90,1.08) if foot else 1.0
-		voice.play()
-		return
+	var foot := key in ["stone","wood"]
+	var pitch := pitch_rng.randf_range(0.88,1.13) if key!="victory" else 1.0
+	if key=="parry":
+		variant("steel",-9.0,1.21)
+	elif key=="dodge":
+		variant("blade",-15,1.33)
+	if key=="hurt":
+		duck = 0.3
+	_voice(samples[key],(-16.5 if foot else -11.0)+pitch_rng.randf_range(-1.0,0.4),pitch)
 
 
 func step(wood: bool) -> void:

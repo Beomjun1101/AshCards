@@ -31,3 +31,9 @@
 ## 잿물강과 세 개의 다리
 
 - [프라하 관광청의 카를교 기록](https://prague.eu/en/objevujte/charles-bridge-karluv-most)을 참고해 석교의 진입부와 석조 아치, 난간의 실루엣을 잡았다. 북쪽은 지붕이 있는 나무 통로로 만들고 남쪽은 낮은 널판과 밧줄을 놓아 안개 속에서도 구분할 수 있게 했다.
+
+## 집단 전투와 소리
+
+- [Fatshark의 적 설계 기록](https://forums.fatsharkgames.com/t/darktide-101-enemy-design-and-prototyping-dev-blog/98452)을 참고했다. 도적은 옆으로 파고들고 철갑 보초는 느리게 접근한다. 공격 준비 동작이 동시에 시작되지 않도록 간격을 뒀다.
+- [PlayStation의 궁수 공격 예고 사례](https://www.playstation.com/en-us/editorial/ghost-of-tsushima-beginners-guide/)를 참고해 활을 당길 때와 화살을 놓을 때 서로 다른 소리를 낸다. 화면 밖 공격은 가장자리에도 표시한다.
+- [Godot 오디오 스트림](https://docs.godotengine.org/en/4.6/tutorials/audio/audio_streams.html)과 [웹 재생 문서](https://docs.godotengine.org/en/4.6/tutorials/export/exporting_for_web.html#audio-playback)를 참고했다. 음악 세 곡은 Ogg 스트림으로 전환하고 짧은 효과음은 여러 채널에서 함께 재생한다. 이번에 추가한 음악과 녹음 효과음은 Sound로 생성해 게임용으로 편집했다.

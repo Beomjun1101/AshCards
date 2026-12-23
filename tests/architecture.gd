@@ -65,7 +65,9 @@ func _run() -> void:
 	city._update_screen()
 	assert(not art.pieces[0].visible)
 	assert(not buildings.entrance.visible and not city.street.props.warden.visible)
-	city.stage = 2
+	city._reset_watch(6)
+	for m in city.fight.members:
+		m.hp = 0
 	city._update_screen()
 	assert(buildings.entrance.visible)
 	print("PASS: ", walls, " walls, ", styles.size(), " elevations, ", trades.size(), " trades, ", water, " water and ", bridges, " bridge cells, field items and exit")

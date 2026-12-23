@@ -36,7 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           godot --headless --editor --import
-          for test in architecture deck gameplay abilities journey; do
+          for test in architecture deck gameplay abilities journey combat shops playthrough session; do
             log="$RUNNER_TEMP/$test.log"
             godot --headless --fixed-fps 60 --quit-after 500 --script "res://tests/$test.gd" 2>&1 | tee "$log"
             grep -q '^PASS:' "$log"

@@ -100,7 +100,7 @@ func update_view(at: Vector2, angle: float, fov: float, vertical_offset: float, 
 		material.set_shader_parameter("clearing", clampf(world.gust_time, 0.0, 1.0))
 	props.sync(world)
 	field_art.sync(world.field)
-	buildings.entrance.visible = world.enemy_hp == 0 and world.stage == 2
+	buildings.entrance.visible = world.cleared()
 	queue_redraw()
 
 

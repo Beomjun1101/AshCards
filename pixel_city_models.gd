@@ -1,5 +1,7 @@
 extends RefCounted
 
+const BOW_TIP := Vector3(0,0.246,0.086)
+
 var forms: Dictionary
 
 
@@ -7,6 +9,7 @@ func _init() -> void:
 	forms = {
 		"lamp": _lamp(), "barrel": _barrel(), "warden": _warden(),
 		"bridge_guard": _bridge_guard(), "bell_keeper": _bell_keeper(),
+		"brigand": _brigand(), "archer": _archer(), "sentinel": _sentinel(),
 	}
 
 
@@ -345,4 +348,241 @@ func _bell_keeper() -> Array[Dictionary]:
 		var hem := Vector3(x*1.19,h+0.03,z+0.04)
 		_rod(faces,seam,hem,0.026,0.031,robe if i%2 else velvet,"cape",cape_pivot)
 		_rod(faces,hem,Vector3(x*1.27,h-0.029,z+0.049),0.03,0.003,robe,"cape",cape_pivot)
+	return faces
+
+
+# Pigments tagged as self-lit still disappear into the street fog.
+func _gem(faces: Array[Dictionary], point: Vector3, radii: Vector3, tint: Color,
+		joint := "", pivot := Vector3.ZERO) -> void:
+	var start := faces.size()
+	_rings(faces, Vector2(point.x,point.z), [
+		Vector3(point.y-radii.y, 0.003, 0.003),
+		Vector3(point.y, radii.x, radii.z),
+		Vector3(point.y+radii.y, 0.003, 0.003),
+	], tint, 5, 0.0, false, joint, pivot)
+	for i in range(start, faces.size()):
+		faces[i]["glow"] = true
+
+
+func _squad_arm(faces: Array[Dictionary], side: float, shoulder: Vector3, elbow: Vector3,
+		fist: Vector3, fabric: Color, bracer: Color, width := 0.034) -> void:
+	var joint := "left_arm" if side < 0 else "right_arm"
+	_rod(faces, shoulder, elbow, width, width*0.84, fabric, joint, shoulder)
+	_rod(faces, elbow, fist, width*0.97, width*0.69, bracer, joint, shoulder)
+	_rings(faces, Vector2(fist.x,fist.z),[
+		Vector3(fist.y-0.026,0.017,0.021),Vector3(fist.y+0.016,0.023,0.024),
+		Vector3(fist.y+0.025,0.014,0.016),
+	], Color("#583f35"), 6, 0.0, false, joint, shoulder)
+
+
+# The bandit's curved falchion has a solid spine and a separate bevel.
+# The quillons, blade and pommel turn together in the closed hand.
+func _falchion(faces: Array[Dictionary], fist: Vector3) -> void:
+	var bronze := Color("#b9844b")
+	var offset := Vector2(fist.x,fist.y)
+	var spine := [Vector2(-0.011,0.045),Vector2(-0.023,0.151),
+		Vector2(-0.055,0.242),Vector2(-0.105,0.299)]
+	var edge := [Vector2(0.013,0.045),Vector2(0.014,0.151),
+		Vector2(-0.013,0.242),Vector2(-0.102,0.299)]
+	_rod(faces, fist-Vector3.UP*0.038, fist+Vector3.UP*0.054, 0.014,0.011,
+		Color("#563b32"), "blade", fist)
+	_rod(faces, fist+Vector3(-0.046,0.042,0), fist+Vector3(0.041,0.046,0),
+		0.009,0.007,bronze,"blade",fist)
+	_rod(faces, fist-Vector3.UP*0.043, fist-Vector3.UP*0.033, 0.015,0.018,bronze,"blade",fist)
+	for i in 3:
+		var a: Vector2 = offset+spine[i]
+		var b: Vector2 = offset+spine[i+1]
+		var c: Vector2 = offset+edge[i+1]
+		var d: Vector2 = offset+edge[i]
+		_plate(faces,[a,b,c,d],fist.z-0.007,0.015,Color("#8c999f"),"blade",fist)
+		_plate(faces,[a.lerp(d,0.59),b.lerp(c,0.59),c,d],fist.z-0.009,0.002,
+			Color("#d6d9c9"),"blade",fist)
+
+
+func _brigand() -> Array[Dictionary]:
+	var faces: Array[Dictionary] = []
+	var cloak := Color("#823f36")
+	var suede := Color("#674c3e")
+	var leather := Color("#42363a")
+	var brass := Color("#bf925f")
+	_rings(faces,Vector2.ZERO,[
+		Vector3(0.186,0.091,0.063),Vector3(0.285,0.075,0.053),
+		Vector3(0.386,0.11,0.061),Vector3(0.434,0.058,0.042),
+	],suede,8,PI/8)
+	_rings(faces,Vector2.ZERO,[
+		Vector3(0.257,0.086,0.062),Vector3(0.29,0.081,0.059),
+	],leather,8,PI/8)
+	_square(faces,Vector2(-0.015,-0.061),0.262,0.287,0.035,0.015,brass)
+	_square(faces,Vector2(0.065,-0.048),0.23,0.279,0.036,0.032,leather)
+	_rod(faces,Vector3(-0.066,0.284,-0.041),Vector3(0.073,0.404,-0.053),
+		0.015,0.012,leather)
+	# The cowl folds over the shoulders and trails into a swept-back hood.
+	_rings(faces,Vector2.ZERO,[
+		Vector3(0.36,0.124,0.074),Vector3(0.397,0.134,0.077),Vector3(0.441,0.063,0.051),
+	],cloak,8,PI/8)
+	_rings(faces,Vector2(0,-0.019),[
+		Vector3(0.413,0.061,0.05),Vector3(0.473,0.071,0.066),
+		Vector3(0.519,0.057,0.052),Vector3(0.548,0.026,0.026),
+	],cloak,8,PI/8)
+	_rod(faces,Vector3(0,0.516,-0.019),Vector3(0,0.559,0.08),0.04,0.005,cloak)
+	_plate(faces,[Vector2(-0.041,0.486),Vector2(0,0.512),Vector2(0.041,0.486),
+		Vector2(0.031,0.439),Vector2(0,0.424),Vector2(-0.031,0.439)],
+		-0.083,0.03,Color("#191920"))
+	_plate(faces,[Vector2(-0.036,0.466),Vector2(0,0.474),Vector2(0.036,0.466),
+		Vector2(0.029,0.431),Vector2(0,0.405),Vector2(-0.029,0.431)],
+		-0.09,0.012,Color("#574644"))
+	for side in [-1.0,1.0]:
+		_armored_legs(faces,side,leather)
+		_gem(faces,Vector3(side*0.015,0.479,-0.085),Vector3(0.009,0.0045,0.0045),Color("#df9355"))
+		var shoulder := Vector3(side*0.094,0.388,0)
+		var elbow := Vector3(side*0.132,0.288,0.029)
+		var fist := Vector3(side*0.149,0.309 if side<0 else 0.268,-0.081)
+		_squad_arm(faces,side,shoulder,elbow,fist,suede,leather)
+		if side < 0:
+			_falchion(faces,fist)
+		# Two loose scarf ends full enough to read in side view.
+		var hook := Vector3(0,0.414,0.047)
+		_rod(faces,hook,Vector3(side*0.036,0.209+side*0.04,0.101),0.029,0.016,
+			cloak,"scarf",hook)
+	return faces
+
+
+func _archer() -> Array[Dictionary]:
+	var faces: Array[Dictionary] = []
+	var pine := Color("#3a6256")
+	var leather := Color("#7a5138")
+	var boots := Color("#463639")
+	var brass := Color("#d4a460")
+	var cloth := Color("#49505a")
+	var jade := Color("#aae3b2")
+	_rings(faces,Vector2.ZERO,[
+		Vector3(0.178,0.095,0.068),Vector3(0.278,0.075,0.052),
+		Vector3(0.396,0.106,0.059),Vector3(0.447,0.056,0.044)
+	],leather,8,PI/8)
+	_rings(faces,Vector2.ZERO,[
+		Vector3(0.254,0.085,0.063),Vector3(0.285,0.082,0.060)
+	],boots,8,PI/8)
+	_square(faces,Vector2(0,-0.059),0.257,0.281,0.031,0.016,brass)
+	_square(faces,Vector2(-0.08,-0.026),0.219,0.27,0.049,0.047,boots)
+	_rod(faces,Vector3(-0.063,0.277,-0.046),Vector3(0.087,0.404,-0.056),0.016,0.013,boots)
+	# Lacquered quiver, brass lip and splayed goose feathers above one shoulder.
+	var base := Vector3(-0.075,0.202,0.084)
+	var mouth := Vector3(0.109,0.472,0.096)
+	_rod(faces,base,mouth,0.031,0.049,boots)
+	_rod(faces,base.lerp(mouth,0.947),mouth,0.052,0.053,brass)
+	for i in 4:
+		var shaft := mouth+Vector3((i-1.5)*0.017,0,(i%2)*0.021-0.01)
+		var tip := shaft+Vector3(0.029+i*0.018,0.141-i*0.018,0.01)
+		_rod(faces,shaft,tip,0.005,0.004,brass)
+		_rod(faces,shaft.lerp(tip,0.57),tip,0.006,0.014,Color("#dcd3b2"))
+	# Low forester's hood, pointed brow and double-layered mantle.
+	_rings(faces,Vector2.ZERO,[
+		Vector3(0.348,0.118,0.071),Vector3(0.408,0.131,0.081),Vector3(0.46,0.064,0.059)
+	],pine,8,PI/8)
+	_rings(faces,Vector2(0,-0.006),[
+		Vector3(0.423,0.065,0.06),Vector3(0.497,0.073,0.068),
+		Vector3(0.551,0.056,0.053),Vector3(0.577,0.021,0.024)
+	],pine,8,PI/8)
+	_plate(faces,[Vector2(-0.046,0.496),Vector2(0,0.54),Vector2(0.046,0.496),
+		Vector2(0.035,0.446),Vector2(0,0.427),Vector2(-0.035,0.446)],-0.078,0.037,Color("#18191c"))
+	_rings(faces,Vector2(0,-0.014),[
+		Vector3(0.415,0.074,0.073),Vector3(0.446,0.079,0.077),Vector3(0.468,0.065,0.071)
+	],cloth,7)
+	_gem(faces,Vector3(0,0.36,-0.075),Vector3(0.012,0.02,0.009),brass)
+	for side in [-1.0,1.0]:
+		_armored_legs(faces,side,boots)
+		_gem(faces,Vector3(side*0.018,0.491,-0.08),Vector3(0.011,0.005,0.005),jade)
+		_rod(faces,Vector3(side*0.049,0.493,-0.082),Vector3(0,0.539,-0.096),0.009,0.013,pine)
+		_rod(faces,Vector3(side*0.077,0.416,-0.056),Vector3(0,0.36,-0.071),0.006,0.006,brass)
+		# Separate bracers keep both hands locked to the moving bow and string.
+		var arm := "left_arm" if side<0 else "right_arm"
+		var bracer := "left_bracer" if side<0 else "right_bracer"
+		_rod(faces,Vector3.ZERO,Vector3.UP,0.037,0.03,cloth,arm)
+		_rod(faces,Vector3.ZERO,Vector3.UP,0.029,0.019,leather,bracer)
+		_rod(faces,Vector3.UP*0.12,Vector3.UP*0.21,0.031,0.03,brass,bracer)
+		_rod(faces,Vector3.UP*0.82,Vector3.UP*0.91,0.023,0.023,brass,bracer)
+		_rod(faces,Vector3.UP*0.9,Vector3.UP*1.115,0.024,0.021,boots,bracer)
+	_recurve(faces,brass)
+	return faces
+
+
+func _recurve(faces: Array[Dictionary], brass: Color) -> void:
+	# Bow origin is the grip. Positive Z runs back towards the string.
+	var yew := Color("#cc8443")
+	var linen := Color("#ded0ab")
+	for side in [-1.0,1.0]:
+		var prev := Vector3.ZERO
+		for p in [Vector3(0,0.041,0),Vector3(0,0.093,-0.014),Vector3(0,0.143,0),
+				Vector3(0,0.19,0.044),Vector3(0,0.226,0.09),BOW_TIP]:
+			var tip: Vector3 = p*Vector3(1,side,1)
+			var color := yew
+			if p.y<0.05:
+				color = Color("#704434")
+			elif p==BOW_TIP:
+				color = brass
+			_rod(faces,prev,tip,0.014-prev.length()*0.024,0.014-tip.length()*0.024,color,"bow")
+			prev = tip
+		_rod(faces,Vector3.ZERO,Vector3.UP,0.0035,0.0035,linen,
+			"top_string" if side>0 else "bottom_string")
+	_rod(faces,Vector3.ZERO,Vector3.FORWARD*0.215,0.004,0.006,linen,"arrow")
+	_rod(faces,Vector3.FORWARD*0.014,Vector3.FORWARD*0.056,0.013,0.005,yew,"arrow")
+	_rod(faces,Vector3.FORWARD*0.204,Vector3.FORWARD*0.242,0.015,0.001,Color("#bccdd1"),"arrow")
+	_gem(faces,Vector3.FORWARD*0.217,Vector3(0.011,0.011,0.014),Color("#ffb857"),"arrow")
+
+
+func _sentinel() -> Array[Dictionary]:
+	var faces: Array[Dictionary] = []
+	var plate := Color("#888883")
+	var iron := Color("#454754")
+	var brass := Color("#bc8e4b")
+	var ochre := Color("#885426")
+	_rings(faces,Vector2.ZERO,[
+		Vector3(0.171,0.117,0.087),Vector3(0.29,0.091,0.067),
+		Vector3(0.419,0.122,0.073),Vector3(0.47,0.058,0.047),
+	],iron,8,PI/8)
+	_rings(faces,Vector2.ZERO,[
+		Vector3(0.272,0.102,0.071),Vector3(0.315,0.105,0.073),
+		Vector3(0.383,0.133,0.088),Vector3(0.43,0.12,0.073),
+	],plate,8,PI/8)
+	_rings(faces,Vector2(0,-0.018),[
+		Vector3(0.414,0.06,0.056),Vector3(0.483,0.067,0.064),
+		Vector3(0.537,0.067,0.066),Vector3(0.569,0.044,0.046),Vector3(0.583,0.018,0.018),
+	],plate,8)
+	_rings(faces,Vector2(0,-0.015),[
+		Vector3(0.511,0.09,0.09),Vector3(0.525,0.069,0.068),
+	],iron,8)
+	_square(faces,Vector2(0,-0.081),0.482,0.501,0.111,0.017,Color("#14191c"))
+	_square(faces,Vector2(0,-0.091),0.454,0.521,0.017,0.013,brass)
+	for side in [-1.0,1.0]:
+		_armored_legs(faces,side,iron)
+		var joint := "left_arm" if side<0 else "right_arm"
+		var shoulder := Vector3(side*0.113,0.405,0)
+		var elbow := Vector3(side*0.156,0.281,0)
+		var hand := Vector3(-0.204 if side<0 else 0.161,0.327,-0.126)
+		_squad_arm(faces,side,shoulder,elbow,hand,iron,plate,0.044)
+		_rings(faces,Vector2(shoulder.x,0),[
+			Vector3(0.367,0.074,0.069),Vector3(0.422,0.068,0.065),Vector3(0.452,0.026,0.032),
+		],plate,7,0.0,false,joint,shoulder)
+		if side<0:
+			# A short flanged mace. The grip is the center of its swing.
+			var crown := hand+Vector3.UP*0.176
+			_rod(faces,hand-Vector3.UP*0.058,crown,0.013,0.009,brass,"mace",hand)
+			_rod(faces,crown-Vector3.UP*0.034,crown+Vector3.UP*0.032,0.03,0.028,iron,"mace",hand)
+			for i in 6:
+				var out := Vector3.RIGHT.rotated(Vector3.UP,TAU*i/6)
+				_rod(faces,crown+out*0.023,crown+out*0.057,0.023,0.002,plate,"mace",hand)
+		else:
+			# Broad brass-bound pavise with a central iron boss and sunburst.
+			var stud := Vector3(0.081,0.283,-0.209)
+			_plate(faces,[Vector2(-0.083,0.437),Vector2(0.079,0.478),Vector2(0.247,0.437),
+				Vector2(0.226,0.132),Vector2(0.093,0.089),Vector2(-0.059,0.132)],
+				-0.193,0.031,brass,joint,shoulder)
+			_plate(faces,[Vector2(-0.067,0.422),Vector2(0.08,0.461),Vector2(0.23,0.421),
+				Vector2(0.211,0.143),Vector2(0.093,0.106),Vector2(-0.043,0.143)],
+				-0.2,0.011,ochre,joint,shoulder)
+			for i in 8:
+				var ray := Vector3.UP.rotated(Vector3.BACK,TAU*i/8)
+				_rod(faces,stud+ray*0.045,stud+ray*(0.129 if i%2==0 else 0.093),
+					0.012,0.004,brass,joint,shoulder)
+			_rod(faces,stud,stud+Vector3.FORWARD*0.032,0.06,0.03,iron,joint,shoulder)
 	return faces

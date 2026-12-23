@@ -25,7 +25,8 @@ var recovery_progress := 0.0
 var timers := {}
 var saved: Vector2
 var history: Array[Vector2] = []
-var tracks: Array[Vector2] = []
+var tracks: Array[Vector2]:
+	get: return city.fight.current.tracks
 var sample_timer := 0.0
 var explored := {}
 var route := PackedVector2Array()
@@ -81,11 +82,11 @@ func setup(game: Node) -> void:
 			if doors <= 2:
 				_site("deadend",middle)
 			_site("unknown",middle)
-	for p in [Vector2(11.54,23.74),Vector2(9.1,22.43),Vector2(13.16,21.67),
+	for p in [Vector2(11.45,24.15),Vector2(9.1,22.43),Vector2(13.16,21.67),
 			Vector2(10.48,16.88),Vector2(12.9,13.2),Vector2(9.1,12.6),Vector2(15.2,17.5),
 			Vector2(11,26.7),Vector2(5.4,22.6),Vector2(18.1,18.7),Vector2(6.8,13.7)]:
 		_item("coin",p)
-	_item("chest",Vector2(10.38,23.34),1)
+	_item("chest",Vector2(11.52,23.35),1)
 	_item("chest",Vector2(11.58,26.55),2)
 	_item("chest",Vector2(7.38,22.46),3)
 	_item("chest",Vector2(22.8,8.39),4)
@@ -103,7 +104,7 @@ func setup(game: Node) -> void:
 	_item("chest",Vector2(9.74,37.51),3)
 	_item("chest",Vector2(31.73,28.73),2)
 	_item("chest",Vector2(4.46,8.54),1)
-	for p in [Vector2(18.8,21.45),Vector2(42.65,15.38),Vector2(32.75,9.59),Vector2(16.74,34.8),Vector2(30.4,22.7)]:
+	for p in [Vector2(17.15,21.24),Vector2(42.65,15.38),Vector2(32.75,9.59),Vector2(16.74,34.8),Vector2(30.4,22.7)]:
 		_item("shrine",p)
 	for p in [Vector2(19.67,22.47),Vector2(10.29,32.5),Vector2(14.35,35.16),Vector2(21.56,34.53),
 			Vector2(26.59,35.3),Vector2(38.05,34.55),Vector2(39.4,33.33),Vector2(46.55,29.34),
@@ -200,10 +201,20 @@ func _path(destination: Vector2) -> void:
 	enable("path",10.0)
 
 
-func directions(destination: Vector2) -> PackedVector2Array:
+func crossable(a: Vector2,b: Vector2) -> bool:
+	if maxf(a.x,b.x)<22 or minf(a.x,b.x)>31:
+		return true
+	var steps := maxi(1,ceili(a.distance_to(b)*4))
+	for i in range(1,steps):
+		if city.landscape.is_water(Vector2i(a.lerp(b,float(i)/steps).floor())):
+			return false
+	return true
+
+
+func directions(destination: Vector2,origin := Vector2.ZERO) -> PackedVector2Array:
 	var line := PackedVector2Array()
 	# Route around solid lots, not through buildings.
-	var start := Vector2i(city.player.floor())
+	var start := Vector2i(city.player.floor() if origin==Vector2.ZERO else origin.floor())
 	var goal := Vector2i(destination.floor())
 	var queue := [start]
 	var parent := {start:start}
@@ -226,11 +237,19 @@ func directions(destination: Vector2) -> PackedVector2Array:
 	return line
 
 
+func _timer_key(key: String) -> String:
+	if key in ["root","brand","wet","disarmed","blocked","blind","scorch_tick"]:
+		var index: int = city.fight.actor if city.fight.actor>=0 else city.fight.target
+		return "@%d/%s" % [index,key]
+	return key
+
+
 func active(key: String) -> bool:
-	return timers.get(key,0.0)>0.0
+	return timers.get(_timer_key(key),0.0)>0.0
 
 
 func enable(key: String, seconds: float) -> void:
+	key = _timer_key(key)
 	timers[key] = maxf(timers.get(key,0.0),seconds)
 
 
@@ -311,11 +330,15 @@ func interact() -> void:
 
 
 func _zone(kind: String, pos: Vector2, seconds: float) -> void:
-	zones.append({"kind":kind, "pos":pos, "life":seconds, "duration":seconds})
+	zones.append({"kind":kind, "pos":pos, "life":seconds, "duration":seconds,"owner":_recipient()})
+
+
+func _recipient() -> int:
+	return city.fight.actor if city.fight.actor>=0 else city.fight.target
 
 
 func _dot(delay: float, damage := 1) -> void:
-	delayed.append({"time":delay,"damage":damage})
+	delayed.append({"time":delay,"damage":damage,"owner":_recipient()})
 
 
 func _shift_enemy(direction: Vector2, amount: float) -> void:
@@ -575,35 +598,36 @@ func _tick_zones(delta: float) -> void:
 		hit.time -= delta
 		if hit.time<=0.0:
 			delayed.remove_at(i)
-			_damage(hit.damage)
+			city._damage_enemy(hit.damage,hit.owner)
 	for i in range(zones.size()-1,-1,-1):
 		var zone := zones[i]
 		zone.life -= delta
 		var near_player: bool = city.player.distance_to(zone.pos)<0.46
-		var near_enemy: bool = city.enemy_hp>0 and city.enemy.distance_to(zone.pos)<0.46
-		match zone.kind:
-			"ember": zone.pos = city.enemy
-			"spring":
-				if near_player and city.player_hp<city.PLAYER_MAX_HP:
-					city.player_hp += 1
-					zone.life = 0.0
-			"snare":
-				if near_enemy:
-					city.stun_time = maxf(city.stun_time,2.8)
-					city.enemy_windup = 0.0
-					zone.life = 0.0
-			"scorch":
-				if near_enemy and not active("scorch_tick"):
-					_damage(1)
-					enable("scorch_tick",1.0)
-			"screen":
-				if near_player:
-					enable("obscured",0.15)
-				if near_enemy:
-					enable("blind",0.2)
-			"barrier":
-				if near_enemy:
-					enable("blocked",0.15)
+		if zone.kind=="ember" and zone.owner<city.fight.members.size():
+			zone.pos = city.fight.members[zone.owner].pos
+		if zone.kind=="spring" and near_player and city.player_hp<city.PLAYER_MAX_HP:
+			city.player_hp += 1
+			zone.life = 0.0
+		if zone.kind=="screen" and near_player:
+			enable("obscured",0.15)
+		if zone.kind in ["screen","barrier","scorch","snare"]:
+			for index in city.fight.members.size():
+				var m: Dictionary = city.fight.members[index]
+				if m.hp<=0 or m.pos.distance_to(zone.pos)>=0.46:
+					continue
+				city.fight.actor = index
+				match zone.kind:
+					"snare":
+						m.stun = maxf(m.stun,2.8)
+						m.windup = 0.0
+						zone.life = 0.0
+					"scorch":
+						if not active("scorch_tick"):
+							_damage(1)
+							enable("scorch_tick",1.0)
+					"screen": enable("blind",0.2)
+					"barrier": enable("blocked",0.15)
+				city.fight.actor = -1
 		if zone.life<=0.0:
 			zones.remove_at(i)
 
@@ -619,11 +643,12 @@ func tick(delta: float) -> void:
 	if sample_timer<=0.0:
 		sample_timer = 0.2
 		history.append(city.player)
-		tracks.append(city.enemy)
+		for m in city.fight.members:
+			m.tracks.append(m.pos)
+			if m.tracks.size()>10:
+				m.tracks.pop_front()
 		if history.size()>10:
 			history.pop_front()
-		if tracks.size()>10:
-			tracks.pop_front()
 	if active("runheal") or active("rest"):
 		var speed: float = city.velocity.length()
 		if (active("runheal") and speed>=1.9) or (active("rest") and speed<0.03):
@@ -683,6 +708,8 @@ func divert(delta: float) -> bool:
 
 
 func wound(melee: bool) -> void:
+	if city.fight.iframe>0 or city.fight.hurt>0 or city.player_hp<=0:
+		return
 	if melee and active("thorns"):
 		_damage(1)
 	if melee and active("charge"):
@@ -692,17 +719,21 @@ func wound(melee: bool) -> void:
 		_damage(2)
 		city.stun_time = 1.2
 		timers["parry"] = 0.0
+		city.sound.cue("parry")
 		tell("받아치기")
 		return
 	if active("blink"):
+		city.sound.cue("dodge")
 		timers["blink"] = 0.0
 		city.player = _travel(city.player,_direction("rear")*0.47)
 		return
 	if city.shield_time>0.0:
+		city.sound.variant("steel",-8,1.04)
 		city.shield_time = 0.0
 		return
 	if melee and not active("anchor"):
 		city.player = _travel(city.player,(city.player-city.enemy).normalized()*0.16)
+	city.fight.hurt = 0.36
 	city.sound.cue("hurt")
 	city.player_hp = maxi(0,city.player_hp-1)
 	if city.player_hp == 0 and active("rescue"):
@@ -717,5 +748,5 @@ func shot_bonus() -> int:
 	for key in ["focus","brand"]:
 		if active(key):
 			bonus += 1 if key=="focus" else 2
-			timers[key] = 0.0
+			timers[_timer_key(key)] = 0.0
 	return bonus
